@@ -228,6 +228,8 @@ $$
 
 ## 8. 观察与验证清单（不预设通过/失败）
 
+> 具体的分层检验矩阵、注入随机数对拍、统计口径、边界分支和待补项见 **§13**。
+
 1. **语义**：CPU CSR vs 直接 stencil（rate=0.5）的 per-deme 均值、方差比、lag 平均协方差、总种群
    mean/std、负值比例；报告 MC 误差与样本量。
 2. **复现**：同 seed 两次直接 stencil（同实现/设备）逐位一致；Pass 1/Pass 2 的 `G_{s,d}` 重放一致；
@@ -390,3 +392,156 @@ $$
 - 未做独立 GPU operator 脚本（本轮用一次性 Philox/Gamma/单平面检查和 demo C2ST 验证）。
 - demo 在 conda 下复用 `results/homing_tensor_3type_dc0.8.npy`；该缓存需保留，或用 `.venv` 重新生成。
 - 未接入 natal 产品；未做 chasing S1/S2。
+
+## 13. 全 CSR 与 stencil 一致性检验矩阵（具体手段）
+
+> 目标：把“结果一致”拆成可独立核对的层级，避免只用整模型 C2ST 一个指标下结论。
+> 需要区分三类结论：
+>
+> 1. **同实现、同设备、同 seed**：要求逐位一致；
+> 2. **CPU CSR vs stencil**：RNG 流、求和顺序不同，只要求分布一致；
+> 3. **CPU vs GPU**：f32/f64 与设备差异，只要求容差/分布一致，不要求逐位。
+>
+> 下表的容差是“建议报告口径”，不是预设的硬通过阈值；最终报告必须附 R、seed、MC 误差和实际效应量。
+
+### 13.1 分层检验矩阵
+
+| 层级 | 对象 | 具体检验 | 主要指标 / 建议口径 | 现状 |
+|---|---|---|---|---|
+| L0 RNG | Philox / edge id / role | 已知测试向量；CPU vs GPU 逐位；同 key 重放；role 分离；edge id 唯一性 | 32-bit 输出逐位；同 `(seed,role,edge,counter)` 两次完全相同 | Philox CPU/GPU 已逐位；其余待补 |
+| L1 采样器 | Gamma / 连续二项 / 多项 | shape<1 boost、shape≥1、极端 shape、同 key 重放、矩/KS | 同 key 逐位；大样本 mean/var 与解析值一致；f64 GPU vs CPU ~1e-14 | 已有一次性检查 |
+| L2 模板/边界 | offset、目的地、权重、`Z_s` | 与 CSR 逐行比较；角/边/内部；空行；`include_center` | offset 集合完全相同；权重相对差 ≤1e-15（f64）；行和=1 | 小网格待系统化 |
+| L3 分配逻辑 | `O_s`、`G_{s,d}`、`S_s`、`X_{s,d}` | **注入固定随机数**，隔离 RNG 后比较 CSR 与 stencil | 逐源 `X`、`Y` 在机器精度内；守恒误差 ≤1e-12 | 待补（强推荐） |
+| L4 算子分布 | 单 tick 输出场 | per-deme 均值/方差/lag 协方差/总量/负值 | 均值在 3SE 内；方差比中位 0.9–1.1（R≥100）；lag 在 ~2SE | 已做 small/large |
+| L5 整模型 | 覆盖/前沿/T50/总量/选定 deme | 同初始/释放/生命周期；配对 lifecycle RNG | 曲线 CI 重叠；无系统偏差；C2ST 用足够 R | 已做 small R=50/large R=3 |
+| L6 精度/设备 | CPU f64 vs GPU f32/f64 | f64 语义桥；f32 容差；重复运行 | f64 ~1e-12；f32 单值 ~1e-5；同 seed GPU 逐位 | 部分已做 |
+| L7 内存/性能 | 算子与整模型 | 峰值内存、每 tick 时间、H2D/compute/D2H | 无完整 CSR；内存 `O(n+κ²)`；时间分项 | 部分已做 |
+| L8 外部 golden | NumPy CSR 镜像 vs natal Rust CPU CSR | 同场/同 seed 的分布对照 | 均值/方差/协方差/总量一致；先验证镜像 | **待补** |
+| L9 阴性对照 | stencil/cpu 自身、self-split | 同方法分组应不可分；不应有系统偏差 | C2ST AUC 在 0.5 附近；无单向偏差 | 部分已做 |
+
+### 13.2 RNG 与 edge id 的具体检查
+
+1. **Philox 已知答案**：用 Random123/公开 Philox4x32-10 测试向量核对 `(counter,key)→4×32-bit`；
+   CPU uint32 与 GPU int64 编码实现必须逐位相同。
+2. **计数域分离**：同一 tick/plane 内，`outbound_A`、`outbound_B`、`gamma` 必须使用不同 role；
+   同一 role 下不同 `(tick, plane, s, d)` 的 edge id 不得碰撞。对测试范围内的 edge id 做唯一性检查。
+3. **counter 位宽**：至少覆盖 64-bit edge id + 64-bit draw counter；测试接近 2^32 的 id/counter
+   不发生截断或别名。
+4. **两遍重放**：Pass1 与 Pass2 对同一 `(seed,role,edge)` 必须得到完全相同的 `G`；在
+   `direct_stencil_migration.py` 中可直接断言 `gamma_draw` 两次输出 `np.array_equal`。
+5. **批量/并行不变性**：CPU 下改 `jobs`、GPU 下改 offset batch size，单个 replicate 的输出应保持不变
+   （RNG 按 edge 独立、求和顺序固定）。这是发现共享 RNG/隐式全局状态的直接测试。
+6. **Gamma 边缘分支**：覆盖 `shape <= EPS`、`shape < 1`（boost）、`shape >= 1`、极大 shape 的
+   正态近似；用大样本 KS/矩检验，并报告样本量与容差。
+
+### 13.3 模板、边界与权重
+
+- 对 **small** 网格做**全量逐源**比较：offset 集合、目的地顺序（或集合）、原始权重、归一化权重、
+  `Z_s`、CSR 行和。
+- 对 **large** 网格做抽样行（内部/四边/四角/中心附近）+ 解析推导；抽样后不得宣称“全量一致”。
+- 分支覆盖：`N_s=0`、`N_s<=1`、`O_s<=1`、`S_s<=EPS`、空行、`1×1` 网格、角/边/内部、
+  `rate=0`/`rate=1`、非均匀计数场、矩形网格、`wrap`/drop、`include_center`。
+- 模板压缩版 vs 完整 kernel 版：同 seed 下输出**逐位一致**；若顺序不同，记录差异来源。
+- 检查所有输出 finite、非负、逐源守恒、全局守恒；任何 NaN/Inf 直接失败。
+
+### 13.4 注入随机数的分配逻辑检验（强推荐）
+
+随机流不同会掩盖分配逻辑的错误。做法：
+
+1. 在小网格上人为生成固定的 `O_s`、`G_{s,d}`（或固定的 `X_{s,d}` 比例），不调用随机数；
+2. 用这些值分别跑 CPU CSR 的 scatter 与 stencil 的 Pass1/Pass2（可给 stencil 增加“注入模式”）；
+3. 比较 `S_s`、逐源 `X_{s,d}`、`Y_d`。
+
+这样可以精确检查：
+
+- 权重归一化、边界丢界、中心排除、`O_s<=1`/`S_s<=EPS` 的确定性回退；
+- 逐源守恒、全局守恒、求和顺序差异的量级；
+- 不依赖 RNG 是否实现相同，是发现“算法逻辑错”的最强单元测试。
+
+建议容差：f64 下逐元素相对误差 ≤1e-12（或报告实际最大绝对/相对差）；守恒误差 ≤1e-12。
+
+### 13.5 算子级随机分布对照
+
+CPU CSR 为 golden；stencil 为候选。至少报告：
+
+1. **per-deme 均值**：`mean_stencil[d] - mean_cpu[d]`，SE=`sqrt(var_cpu/R + var_stencil/R)`；
+   报告中位/最大相对差，以及 `|diff|>3SE` 的 deme 比例。
+2. **per-deme 方差比**：`Var_stencil/Var_cpu` 的中位、p05、p95；附 bootstrap CI。
+   R 较小时同时报告方差比自身的 MC 误差（约 `sqrt(2/(R-1))`），避免把噪声当偏差。
+3. **lag 平均协方差**：`(0,0),(0,1),(1,0),(1,1),(0,2),(2,0)` 等；用 bootstrap SE 报告 diff。
+   不要用全协方差矩阵 Frobenius 误差作为唯一指标（低 R 时噪声主导）。
+4. **总量**：每次 replicate 总和 mean/std；CPU/stencil 的 std 应在浮点噪声量级。
+5. **负值比例**：应为 0；若不为 0，报告位置、量级和是否来自浮点误差。
+6. **边际分布**：per-deme KS/AD 检验（注意多重比较，用 BH/Bonferroni 校正并报告效应量），
+   以及 pooled energy distance / MMD；KS 显著不等于模型不可用，需看效应量。
+7. **C2ST/等价检验**：R 足够大（建议至少 100；50 只作观察）时，报告 AUC/accuracy、
+   self-split 校准、置换 p；若要声称“可合并”，预先设定 `delta` 并做 TOST 等价检验，
+   不能仅凭“p>0.05”宣称等价。
+8. **阴性对照**：stencil vs stencil 的自分组、CPU CSR vs CPU CSR 的自分组；若阴性对照明显偏离 0.5，
+   先检查 C2ST 流程/样本量，而不是解释方法差异。
+
+### 13.6 整模型对照
+
+- 固定同一初始态、释放、生命周期、tick 数；lifecycle RNG 用同一 seed（配对降方差），
+  migration RNG 各策略独立。
+- 指标：覆盖曲线（多个阈值）、前沿半径、T50/T90、总量、选定 deme 的 drive/non-egg/juvenile
+  mean±SD、结局分类/共存时长。
+- 用 bootstrap CI 比较曲线差异；不只报最终值。
+- C2ST 需 R 足够；小 R 的 self-split 偏差只作噪声处理。必要时用 TOST 给出等价边界。
+- 每个 tick 做不变量监测：非负、有限、总量守恒、逐源守恒（若可插桩）；记录最大漂移。
+
+### 13.7 精度与设备一致性
+
+- CPU CPU-CSR/NumPy stencil：f64；同 seed 同实现逐位。
+- GPU f64 vs CPU exact：作为语义桥，期望 ~1e-12 或更好；若明显更大，先查 RNG/归约顺序。
+- GPU f32 vs CPU f64：只比分布；同时报告单值最大绝对/相对差（当前约 1e-5 量级）和
+  100 tick 误差增长是否受控。
+- GPU f32 同 seed 两次运行应逐位；改变 batch size/重复运行应保持不变（若改变，说明有原子加/
+  非确定归约或隐式共享状态）。
+- CPU vs GPU 不要求逐位；不要用 GPU f32 的逐位结果去证明 CPU CSR 语义。
+
+### 13.8 外部 golden 与交叉引擎
+
+- 先用小网格验证 **NumPy CSR 镜像 vs natal Rust CPU CSR** 的分布一致，再把它当 golden；
+  否则当前所有“CPU CSR”结论都只是镜像结论。
+- 若 natal 侧可插桩，比较 `O_s`、`S_s` 的分布；若不可，至少比较单 tick `Y` 的均值/方差/lag。
+- 用**注入随机数**可绕过 RNG 差异，直接比较 natal CSR 的 scatter 与 stencil 的分配逻辑（如果
+  natal 侧允许注入）。
+
+### 13.9 内存与性能验证（辅助但不是正确性）
+
+- 峰值内存 vs 公式：`O(n+κ²)`；确认没有完整 CSR / forward scratch / reverse CSR。
+- GPU offset batching 是**有界临时内存**（约 `batch·P·n` 条边），报告 batch 上限与显存占用；
+  不要把 batching 误称为完整 CSR。
+- 每 tick 时间拆成 H2D / compute / D2H；CPU 策略报告 per-replicate wall/migration；
+  固定 warmup、重复次数、min/median/max。
+- 时间阶梯：`15²/k7、31²/k11、60²/k11、120²/k21、300²/k21`，用同场/同核/同 rate，
+  量化 GPU 与 CPU CSR 的交叉点；当前只测了两个点。
+
+### 13.10 统计严谨性与报告口径
+
+- 预先声明 R、seed、指标、容差和等价边界；不得看到结果后再改阈值。
+- 同时报告**效应量**（均值差、方差比、AUC、C2ST accuracy）和**不确定性**（SE/CI/p），
+  不只报 p 值。
+- 多重比较：per-deme KS/AD/均值检验用 BH/Bonferroni；报告校正前后结果。
+- 置换 p 有下限（如 20 次置换最小 0.0476）；要更细的 p 需增加置换次数。
+- 低 R 的 self-split C2ST 不能作为正确性证据；小 R 的“AUC<0.5”优先当作噪声。
+- 区分“未检测到差异”和“等价”：后者需要 TOST/预定义 delta 和足够 R。
+
+### 13.11 当前已实现与待补
+
+**已实现**
+
+- `direct_stencil_operator.py`：均值/方差比/lag 协方差/总量/负值/逐源守恒/同 seed 逐位/Gamma 重放。
+- `compare_stencil_demo.py`：三策略整模型、覆盖/前沿/总量/选定 deme、C2ST（R≥30）。
+- GPU：Philox CPU/GPU 逐位、Gamma f64/f32 误差、单平面 f64/f32 对拍、同 seed 重复。
+
+**优先待补**
+
+1. 注入随机数的 CSR vs stencil 分配逻辑对拍（§13.4）。
+2. 模板/offset/权重/`Z_s` 的 small 全量 + large 抽样审计（§13.3）。
+3. per-deme KS/AD + pooled energy/MMD，以及多重比较校正（§13.5）。
+4. NumPy CSR 镜像 vs natal Rust CPU CSR 的分布交叉核对（§13.8）。
+5. CPU jobs / GPU batch size 的输出不变性测试（§13.2）。
+6. f32 误差随 tick 增长、峰值显存、n×κ 时间阶梯（§13.7/§13.9）。
+7. C2ST 的 TOST 等价检验与更大置换次数（§13.10）。

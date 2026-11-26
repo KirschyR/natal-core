@@ -1,6 +1,6 @@
 """ctypes wrapper for the standalone Rust CUDA direct-stencil migrator.
 
-The shared library is built from ``chasing_model/rust_gpu_stencil`` and has no
+The shared library is built from ``chasing_model/scripts/rust_gpu_stencil`` and has no
 dependency on natal or torch.  It is loaded by path so the same ``.so`` works
 under the natal virtualenv and the conda GPU Python.
 """
@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_LIB = HERE.parent / "rust_gpu_stencil" / "target" / "release" / "libgpu_stencil_rs.so"
+DEFAULT_LIB = HERE / "rust_gpu_stencil" / "target" / "release" / "libgpu_stencil_rs.so"
 ALT_LIB = HERE.parents[2] / ".venv" / "gpu_stencil_target" / "release" / "libgpu_stencil_rs.so"
 
 

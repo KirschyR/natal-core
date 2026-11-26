@@ -765,7 +765,7 @@ def _plot_c2st(acc, auc, methods, out):
     fig, ax = plt.subplots(figsize=(4.8, 4.2))
     im = ax.imshow(data, cmap="RdBu_r", norm=norm)
     ax.set_xticks(range(n))
-    ax.set_xticklabels(methods)
+    ax.set_xticklabels(methods, rotation=45, ha="right", rotation_mode="anchor")
     ax.set_yticks(range(n))
     ax.set_yticklabels(methods)
     for i in range(n):

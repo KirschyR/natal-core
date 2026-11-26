@@ -1,0 +1,16 @@
+[package]
+name = "gpu_stencil_rs"
+version = "0.1.0"
+edition = "2021"
+description = "Standalone CUDA direct-stencil migration prototype for the chasing demo."
+
+[lib]
+name = "gpu_stencil_rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cudarc = { version = "=0.19.9", features = ["cuda-13020"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"

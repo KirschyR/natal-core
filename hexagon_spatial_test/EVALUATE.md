@@ -2840,7 +2840,7 @@ small R=50 C2ST（methods=`cpu,stencil,gpu_stencil`）：
 
 ### 45.0 范围与风险分类
 
-- 独立 crate `hexagon_spatial_test/chasing_model/rust_gpu_stencil/`，**不引用、不修改 natal**；
+- 独立 crate `hexagon_spatial_test/chasing_model/scripts/rust_gpu_stencil/`，**不引用、不修改 natal**；
   生成 `libgpu_stencil_rs.so`，由 Python `ctypes` 加载。
 - 新策略 `rust_stencil` 作为第四策略加入 `compare_stencil_demo.py`；torch `gpu_stencil` 保留作 reference。
 - 风险分类：**局部原型代码修改**（复现目录 + 独立 crate），不改 natal，不触发 natal 产品门禁。
@@ -2848,7 +2848,7 @@ small R=50 C2ST（methods=`cpu,stencil,gpu_stencil`）：
 
 ### 45.1 改动清单
 
-- 新增 `chasing_model/rust_gpu_stencil/`：
+- 新增 `chasing_model/scripts/rust_gpu_stencil/`：
   - `Cargo.toml`（cudarc `=0.19.9`, `cuda-13020`；无 pyo3/numpy/natal）；
   - `src/lib.rs`：C ABI `create/upload/run/download/destroy` + last-error；
   - `src/rng.rs`：SplitMix64、Philox4x32-10 host reference、role keys；
@@ -2861,6 +2861,9 @@ small R=50 C2ST（methods=`cpu,stencil,gpu_stencil`）：
   - small R=50、large R=3；
   - `rust_stencil` 顺序执行，H2D/compute/D2H 计时；
   - 四策略热图/曲线/4×4 C2ST（small）。
+- 修改 `scripts/compare_strategies_v3.py`：C2ST 下三角图横轴标签改为
+  `rotation=45, ha="right", rotation_mode="anchor"`，避免 `gpu_stencil`/`rust_stencil` 重叠；
+  按用户要求未重跑 HTML，仅改代码。
 - 新增结果：
   - `results/rust_gpu_stencil_validation.json`；
   - 覆盖更新 `results/stencil_demo/{small,large}/{summary.json,series.npz}`；
@@ -2885,7 +2888,7 @@ small R=50 C2ST（methods=`cpu,stencil,gpu_stencil`）：
 export RUSTUP_HOME="$PWD/.venv/rustup" CARGO_HOME="$PWD/.venv/cargo"
 export PATH="$PWD/.venv/cargo/bin:$PATH"
 export LD_LIBRARY_PATH="/opt/conda/lib:/opt/conda/lib/python3.11/site-packages/nvidia/cu13/lib:$LD_LIBRARY_PATH"
-cd hexagon_spatial_test/chasing_model/rust_gpu_stencil
+cd hexagon_spatial_test/chasing_model/scripts/rust_gpu_stencil
 CARGO_TARGET_DIR="/home/jovyan/node2/natal-core/.venv/gpu_stencil_target" cargo build --release
 CARGO_TARGET_DIR="/home/jovyan/node2/natal-core/.venv/gpu_stencil_target" cargo test --release
 ```

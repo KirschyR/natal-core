@@ -572,7 +572,7 @@ CPU CSR 为 golden；stencil 为候选。至少报告：
 ### 14.2 Rust crate 结构
 
 ```text
-hexagon_spatial_test/chasing_model/rust_gpu_stencil/
+hexagon_spatial_test/chasing_model/scripts/rust_gpu_stencil/
 ├── Cargo.toml          # cudarc 0.19.9 (cuda-13020)；不依赖 pyo3/numpy/natal
 ├── src/
 │   ├── lib.rs          # C ABI：create/upload/run/download/destroy
@@ -682,7 +682,7 @@ export RUSTUP_HOME="$PWD/.venv/rustup" CARGO_HOME="$PWD/.venv/cargo"
 export PATH="$PWD/.venv/cargo/bin:$PATH"
 export LD_LIBRARY_PATH="/opt/conda/lib:/opt/conda/lib/python3.11/site-packages/nvidia/cu13/lib:$LD_LIBRARY_PATH"
 
-cd hexagon_spatial_test/chasing_model/rust_gpu_stencil
+cd hexagon_spatial_test/chasing_model/scripts/rust_gpu_stencil
 CARGO_TARGET_DIR="/home/jovyan/node2/natal-core/.venv/gpu_stencil_target" cargo build --release
 # 产物：.venv/gpu_stencil_target/release/libgpu_stencil_rs.so
 ```

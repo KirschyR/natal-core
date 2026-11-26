@@ -5,7 +5,8 @@ and swaps only the migration backend:
 
 * ``cpu``         -- NumPy mirror of natal's continuous CSR;
 * ``stencil``     -- NumPy two-pass counter RNG stencil;
-* ``gpu_stencil`` -- the same two-pass stencil on CUDA with torch float32.
+* ``gpu_stencil`` -- the same two-pass stencil on CUDA with torch float32;
+* ``rust_stencil`` -- the same algorithm in the standalone Rust CUDA cdylib.
 
 The GPU lifecycle stays on the CPU, so each tick copies adult planes to the GPU
 and back.  Timing is per replicate; for ``gpu_stencil`` it includes H2D,
@@ -37,9 +38,15 @@ import numpy as np  # noqa: E402
 HERE = Path(__file__).resolve().parent.parent
 RESULTS = HERE / "results" / "stencil_demo"
 HTML_DIR = HERE / "results" / "html"
-STRATEGIES = ("cpu", "stencil", "gpu_stencil")
-DISPLAY = ("cpu", "stencil", "gpu_stencil")
-COLORS = {"cpu": "tab:blue", "stencil": "tab:orange", "gpu_stencil": "tab:green"}
+STRATEGIES = ("cpu", "stencil", "gpu_stencil", "rust_stencil")
+DISPLAY = ("cpu", "stencil", "gpu_stencil", "rust_stencil")
+COLORS = {
+    "cpu": "tab:blue",
+    "stencil": "tab:orange",
+    "gpu_stencil": "tab:green",
+    "rust_stencil": "tab:red",
+}
+_RUST_MIGRATORS: dict[tuple, object] = {}
 MIN_C2ST_REPS = 30
 
 CONFIGS = [
@@ -120,19 +127,64 @@ def stencil_migrate_data_gpu(
     }
 
 
-def _gpu_warmup(rows: int, cols: int, kernel: np.ndarray) -> None:
-    """Initialize the CUDA context and geometry cache outside the timing loop."""
-    import direct_stencil_migration_torch as gpu_stencil
-    import torch
+def _gpu_warmup(rows: int, cols: int, n_planes: int, kernel: np.ndarray) -> None:
+    """Initialize CUDA contexts and geometry caches outside the timing loop."""
+    if "gpu_stencil" in STRATEGIES:
+        import direct_stencil_migration_torch as gpu_stencil
+        import torch
 
-    if not torch.cuda.is_available():
-        raise RuntimeError("gpu_stencil requires CUDA, but torch.cuda.is_available() is false")
-    device = torch.device("cuda")
-    fields = torch.ones((1, rows * cols), dtype=torch.float32, device=device)
-    gpu_stencil.stencil_migrate_planes_torch(
-        fields, rows, cols, kernel, 0.5, 0, 0, dtype=torch.float32, device=device
+        if not torch.cuda.is_available():
+            raise RuntimeError(
+                "gpu_stencil requires CUDA, but torch.cuda.is_available() is false"
+            )
+        device = torch.device("cuda")
+        fields = torch.ones((1, rows * cols), dtype=torch.float32, device=device)
+        gpu_stencil.stencil_migrate_planes_torch(
+            fields, rows, cols, kernel, 0.5, 0, 0, dtype=torch.float32, device=device
+        )
+        torch.cuda.synchronize()
+    if "rust_stencil" in STRATEGIES:
+        migrator = _rust_migrator(rows, cols, n_planes, kernel)
+        migrator.upload(np.ones((n_planes, rows * cols), dtype=np.float32))
+        migrator.run(0.5, 0, 0)
+
+
+def _rust_migrator(rows: int, cols: int, n_planes: int, kernel: np.ndarray):
+    """Return a cached Rust cdylib migrator for this geometry."""
+    from gpu_stencil_rs import GpuStencilMigrator
+
+    key = (rows, cols, n_planes, kernel.tobytes())
+    migrator = _RUST_MIGRATORS.get(key)
+    if migrator is None:
+        migrator = GpuStencilMigrator(rows, cols, n_planes, kernel)
+        _RUST_MIGRATORS[key] = migrator
+    return migrator
+
+
+def stencil_migrate_data_rust(
+    data: np.ndarray, kernel: np.ndarray, rate: float, seed: int, tick: int
+) -> dict[str, float]:
+    """Migrate adult planes with the Rust cdylib stencil and time the transfers."""
+    rows, cols = data.shape[-2:]
+    n_planes = data.shape[0] * data.shape[1] * (data.shape[2] - v3.NEW_ADULT_AGE)
+    planes = data[:, :, v3.NEW_ADULT_AGE :].reshape(n_planes, rows * cols)
+    migrator = _rust_migrator(rows, cols, n_planes, kernel)
+    t0 = time.perf_counter()
+    migrator.upload(planes)
+    t1 = time.perf_counter()
+    migrator.run(rate, seed, tick)
+    t2 = time.perf_counter()
+    migrated = migrator.download()
+    t3 = time.perf_counter()
+    data[:, :, v3.NEW_ADULT_AGE :] = migrated.astype(np.float64).reshape(
+        data.shape[0], data.shape[1], data.shape[2] - v3.NEW_ADULT_AGE, rows, cols
     )
-    torch.cuda.synchronize()
+    return {
+        "transfer_in": t1 - t0,
+        "compute": t2 - t1,
+        "transfer_out": t3 - t2,
+        "total": t3 - t0,
+    }
 
 
 def run_replicate(
@@ -193,8 +245,14 @@ def run_replicate(
             elapsed = time.perf_counter() - t0
             migration_seconds += elapsed
             compute_seconds += elapsed
-        else:
+        elif strategy == "gpu_stencil":
             parts = stencil_migrate_data_gpu(data, kernel, rate, seed + 100000, t)
+            migration_seconds += parts["total"]
+            transfer_in_seconds += parts["transfer_in"]
+            compute_seconds += parts["compute"]
+            transfer_out_seconds += parts["transfer_out"]
+        else:
+            parts = stencil_migrate_data_rust(data, kernel, rate, seed + 100000, t)
             migration_seconds += parts["total"]
             transfer_in_seconds += parts["transfer_in"]
             compute_seconds += parts["compute"]
@@ -277,7 +335,7 @@ def _html(
     if c2st_png is not None and c2st_png.exists():
         c2st_uri = base64.b64encode(c2st_png.read_bytes()).decode("ascii")
         c2st_section = (
-            "<h3>C2ST: CPU CSR vs NumPy stencil vs GPU stencil (lower triangle; 0.5 = indistinguishable)</h3>"
+            "<h3>C2ST: CPU CSR / NumPy stencil / GPU stencils (lower triangle; 0.5 = indistinguishable)</h3>"
             f'<img src="data:image/png;base64,{c2st_uri}">'
         )
     elif c2st_note:
@@ -342,10 +400,11 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
     selected = v3.select_demes(rows, cols)
     per_strategy: dict[str, dict[str, np.ndarray]] = {}
     timing: dict[str, dict] = {}
-    if "gpu_stencil" in STRATEGIES:
-        _gpu_warmup(rows, cols, kernel)
+    n_planes = v3.Z * v3.S * (v3.A - v3.NEW_ADULT_AGE)
+    if "gpu_stencil" in STRATEGIES or "rust_stencil" in STRATEGIES:
+        _gpu_warmup(rows, cols, n_planes, kernel)
     for strategy in STRATEGIES:
-        strategy_jobs = 1 if strategy == "gpu_stencil" else jobs
+        strategy_jobs = 1 if strategy in {"gpu_stencil", "rust_stencil"} else jobs
         if strategy_jobs > 1:
             with ProcessPoolExecutor(
                 max_workers=strategy_jobs,

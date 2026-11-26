@@ -2835,3 +2835,120 @@ small R=50 C2ST（methods=`cpu,stencil,gpu_stencil`）：
 - `results/homing_tensor_3type_dc0.8.npy` 当前是未跟踪缓存；若不在提交中保留，conda demo 在无 natal 时
   需先用 `.venv` 生成：`cd hexagon_spatial_test/chasing_model/scripts && python -c "import numpy as np, compare_strategies_v3 as v3; np.save(v3.HERE/'results'/'homing_tensor_3type_dc0.8.npy', v3.homing_tensor())"`。
 - 未接入 natal 产品；未做 chasing S1/S2；未 commit/push。
+
+## §45 — Rust GPU stencil（ctypes cdylib）第四策略实现与 small/large 验证（主 agent）
+
+### 45.0 范围与风险分类
+
+- 独立 crate `hexagon_spatial_test/chasing_model/rust_gpu_stencil/`，**不引用、不修改 natal**；
+  生成 `libgpu_stencil_rs.so`，由 Python `ctypes` 加载。
+- 新策略 `rust_stencil` 作为第四策略加入 `compare_stencil_demo.py`；torch `gpu_stencil` 保留作 reference。
+- 风险分类：**局部原型代码修改**（复现目录 + 独立 crate），不改 natal，不触发 natal 产品门禁。
+- 运行环境：conda Python（torch 与 `.so` 同进程）；`LD_LIBRARY_PATH` 需包含 nvrtc/CUDA 路径。
+
+### 45.1 改动清单
+
+- 新增 `chasing_model/rust_gpu_stencil/`：
+  - `Cargo.toml`（cudarc `=0.19.9`, `cuda-13020`；无 pyo3/numpy/natal）；
+  - `src/lib.rs`：C ABI `create/upload/run/download/destroy` + last-error；
+  - `src/rng.rs`：SplitMix64、Philox4x32-10 host reference、role keys；
+  - `src/plan.rs`：kernel 校验、offset、`Z_s`；
+  - `src/kernels.rs`：CUDA 两遍 kernel、NVRTC 编译、launcher。
+- 新增 `scripts/gpu_stencil_rs.py`：ctypes 包装 `GpuStencilMigrator`（upload/run/download/migrate）。
+- 新增 `scripts/validate_rust_stencil.py`：算子级 Rust vs torch vs NumPy exact 验证。
+- 修改 `scripts/compare_stencil_demo.py`：
+  - `STRATEGIES/DISPLAY` 增加 `rust_stencil`；
+  - small R=50、large R=3；
+  - `rust_stencil` 顺序执行，H2D/compute/D2H 计时；
+  - 四策略热图/曲线/4×4 C2ST（small）。
+- 新增结果：
+  - `results/rust_gpu_stencil_validation.json`；
+  - 覆盖更新 `results/stencil_demo/{small,large}/{summary.json,series.npz}`；
+  - 覆盖更新 `results/html/compare_stencil_demo_{small,large}.html`。
+
+### 45.2 算法与限制
+
+- Rust 实现与 torch/Python 版一致：逐边 Philox4x32-10 + Marsaglia–Tsang、两遍 offset-loop、无 atomics。
+- 128-bit counter：`(c0,c1)=edge_id`，`(c2,c3)=draw block`；支持 64-bit edge id。
+- edge id：`base=(tick*P+plane)*n*n`；outbound=`base+s`；gamma=`base+s*n+d`。
+- 两 kernel：`stencil_prepare`（每线程 plane/source，抽 O/S）、`stencil_gather`（每线程 plane/destination，
+  重放 G 并 gather）。
+- 限制：f32、continuous、非周期边界（越界丢弃 + `Z_s` 归一化）、标量 rate（所有平面/deme/成虫年龄共用；
+  juvenile 不迁移）。暂不支持 wrap、discrete、per-plane/per-deme/per-age rate。
+- 不引用 natal；CUDA 源码独立实现，RNG/采样语义与当前 torch 版对齐。
+
+### 45.3 自测命令与结果
+
+构建：
+
+```bash
+export RUSTUP_HOME="$PWD/.venv/rustup" CARGO_HOME="$PWD/.venv/cargo"
+export PATH="$PWD/.venv/cargo/bin:$PATH"
+export LD_LIBRARY_PATH="/opt/conda/lib:/opt/conda/lib/python3.11/site-packages/nvidia/cu13/lib:$LD_LIBRARY_PATH"
+cd hexagon_spatial_test/chasing_model/rust_gpu_stencil
+CARGO_TARGET_DIR="/home/jovyan/node2/natal-core/.venv/gpu_stencil_target" cargo build --release
+CARGO_TARGET_DIR="/home/jovyan/node2/natal-core/.venv/gpu_stencil_target" cargo test --release
+```
+
+- Rust host tests：`6 passed`（SplitMix64、Philox 参考、role key、24-bit uniform、plan/Z）。
+- Python `ruff`/`py_compile`：通过。
+
+四策略 demo：
+
+```bash
+/opt/conda/bin/python hexagon_spatial_test/chasing_model/scripts/compare_stencil_demo.py \
+    --configs small --reps 50 --jobs 8
+/opt/conda/bin/python hexagon_spatial_test/chasing_model/scripts/compare_stencil_demo.py \
+    --configs large --reps 3 --jobs 3
+```
+
+small R=50（15²/k7/avd0.8，100 ticks）：
+
+| 策略 | wall / migration (s/rep) | in / compute / out (s/rep) | 覆盖 | 总量 mean |
+|---|---|---|---|---|
+| cpu | 2.752 / 2.687 | 0 / 2.687 / 0 | 225/225 | 47211.9 |
+| NumPy stencil | 42.379 / 42.266 | 0 / 42.266 / 0 | 225/225 | 47270.1 |
+| torch gpu_stencil | 11.336 / 11.136 | 0.028 / 10.903 / 0.205 | 225/225 | 47228.4 |
+| **rust_stencil** | **0.091 / 0.027** | **0.003 / 0.020 / 0.004** | 225/225 | 47237.0 |
+
+large R=3（31²/k11/avd1.5，100 ticks）：
+
+| 策略 | wall / migration (s/rep) | in / compute / out (s/rep) | 覆盖 | 总量 mean |
+|---|---|---|---|---|
+| cpu | 27.332 / 26.994 | 0 / 26.994 / 0 | 961/961 | 202263.7 |
+| NumPy stencil | 778.292 / 777.918 | 0 / 777.918 / 0 | 961/961 | 201877.4 |
+| torch gpu_stencil | 44.877 / 44.166 | 0.678 / 42.452 / 1.037 | 961/961 | 202153.8 |
+| **rust_stencil** | **0.415 / 0.089** | **0.017 / 0.053 / 0.019** | 961/961 | 201847.9 |
+
+算子级验证（`validate_rust_stencil.py`）：
+
+```bash
+/opt/conda/bin/python hexagon_spatial_test/chasing_model/scripts/validate_rust_stencil.py
+```
+
+- small R=100：Rust vs torch 平均相对差最大约 `1.7e-8`；方差比中位≈1；Rust 同 seed 逐位。
+- large R=50：Rust vs torch 平均相对差最大约 `5.9e-8`；方差比中位≈1；Rust 同 seed 逐位。
+- Rust vs NumPy exact：均值/方差/lag 协方差在 MC 误差内；总量守恒；负值 0。
+- 单平面计时：small cpu/torch/Rust=`0.087/0.093/0.00043 s/rep`；
+  large=`0.324/0.113/0.00079 s/rep`。
+
+### 45.4 请 evaluator 核对
+
+1. C ABI 指针/生命周期、形状/dtype/连续性校验、错误信息传递。
+2. CUDA 两遍逻辑：`O/S`、edge id、role 分离、128-bit counter、同 key 重放、无 atomics、固定 offset 顺序。
+3. 边界：角/边/内部、`O<=1`、`S<=EPS`、空行、`rate=0/1`、`n_planes=1`。
+4. 守恒/非负/有限；Rust 同 seed 逐位；Rust vs torch/NumPy 分布。
+5. 四策略 HTML 是否含 4 张热图、4 条曲线、4×4 C2ST（small）、large 跳过 C2ST。
+6. 计时是否确实拆分 H2D/compute/D2H；Rust 顺序执行且未污染 CPU 进程池。
+7. 构建可复现性：crate 独立、无 natal 依赖；`.venv/gpu_stencil_target` 为 ignore 产物。
+
+### 45.5 残余风险 / 未检查
+
+- **C2ST 不稳定**：small R=50 的 4×4 C2ST 中 `gpu_stencil` vs `rust_stencil` AUC=0.129，但算子级
+  R=100/50 的均值/方差/lag 几乎完全一致；self-split 也出现 0.307/0.608 等异常。C2ST 只作观察，
+  不作为 Rust 与 torch 分布不同的证据。建议后续增大 R 或改用更稳的矩/协方差/MMD 结论。
+- Rust 速度非常快（比 torch native 快约 100×），暂不宣称生产性能；以算子级正确性为准。
+- full HTML 在 cudarc 0.19.10 下生成；随后 pin 到 `=0.19.9` 并重跑算子级 validation；kernel/RNG
+  源未变，但 full HTML 未在 pin 后重跑。若 evaluator 要求严格一致，可重跑 small/large。
+- 仅 f32/continuous/非 wrap/标量 rate；不支持 chase 之外的 rate 细化。
+- 未接入 natal，未做 chasing S1/S2；未 commit/push。

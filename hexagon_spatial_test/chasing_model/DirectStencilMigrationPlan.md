@@ -2,7 +2,7 @@
 
 > 状态：**方案 A 已选定**（用户决策）；**Stage 1 算子级 NumPy 原型已完成**（逐边 counter RNG）；
 > **NumPy CPU 全模型 demo 已产出**；**PyTorch GPU stencil 已作为第三策略接入 demo**（f32）；
-> **Rust GPU stencil（ctypes cdylib，第四策略）计划已定，待实施**；natal 产品化未做。
+> **Rust GPU stencil（ctypes cdylib，第四策略）已实现并完成 small/large 验证**；natal 产品化未做。
 > 本轮冻结：迁移率 `rate=0.5`；对照目标是 **CPU CSR**；GPU FFT 近似线（M0/M1/M2）暂停。
 > 原型顺序：**NumPy 语义原型 → 独立 GPU 原型（3A，不接产品）→ 全模型小规模 → 最后接入 natal 产品**。
 > 关联：`RandomnessRealization.md` 附录 E（问题分析与 A/B 对比）、`PLAN.md`（chasing 总体计划）、M4 模板压缩设计。
@@ -245,8 +245,8 @@ $$
 - [x] 方案 A 选定（放弃 B）。
 - [x] Stage 1：NumPy 语义原型（Philox + Gamma，完整 kernel 版本）。
 - [~] Stage 2：模板/边界验证 + 内存/时间阶梯（NumPy 算子级已测；全阶梯/Rust 公平计时待补）。
-- [~] Stage 3：GPU stencil 原型（3A，不接产品）：PyTorch f32 已接入 demo；Rust 重写（ctypes cdylib）待实施；独立 operator 脚本/更细性能阶梯待补。
-- [~] Stage 4：全模型小规模差异评估（CPU CSR / NumPy stencil / PyTorch GPU stencil；计划新增 Rust GPU stencil 作为第四策略；small R=50、large R=3）。
+- [~] Stage 3：GPU stencil 原型（3A，不接产品）：PyTorch f32 与 Rust ctypes cdylib 均已接入；独立 operator 脚本/更细性能阶梯部分完成。
+- [~] Stage 4：全模型小规模差异评估（CPU CSR / NumPy stencil / PyTorch GPU stencil / Rust GPU stencil；small R=50、large R=3 已完成）。
 - [ ] Stage 5（可选，最后）：接入 natal 产品（高风险）。
 
 ### 9.1 本轮产物（2026-11，NumPy CPU）
@@ -579,8 +579,10 @@ hexagon_spatial_test/chasing_model/rust_gpu_stencil/
 │   ├── rng.rs          # SplitMix64、Philox4x32-10 host reference、edge id
 │   ├── plan.rs         # kernel 校验、offset、Z_s、边界
 │   └── kernels.rs      # CUDA 源码、NVRTC 编译、launcher
-└── target/release/libgpu_stencil_rs.so
+└── Cargo.lock
 ```
+
+构建产物：`.venv/gpu_stencil_target/release/libgpu_stencil_rs.so`（建议放在被 ignore 的 `.venv` 下）。
 
 Python 包装：
 
@@ -589,8 +591,9 @@ scripts/gpu_stencil_rs.py   # ctypes 加载 .so，提供 GpuStencilMigrator
 ```
 
 - 库名固定为 `libgpu_stencil_rs.so`。
-- 构建时把 `CARGO_TARGET_DIR` 指向 crate 内的 `target/`，避免与 natal 的 `.venv/cargo-target` 混淆；
-  Python 包装优先读 `GPU_STENCIL_RS_LIB`，否则用默认相对路径。
+- 构建时把 `CARGO_TARGET_DIR` 指向 `.venv/gpu_stencil_target`（已被 `.venv` 忽略），避免把构建产物
+  留在跟踪树；Python 包装优先读 `GPU_STENCIL_RS_LIB`，否则依次查找 crate 的 `target/` 和
+  `.venv/gpu_stencil_target/`。
 - 使用 ctypes 的原因：同一 `.so` 可被 conda Python 3.11 与 `.venv` Python 3.13 加载，不需要为两个
   Python ABI 分别构建 PyO3 扩展。
 
@@ -680,15 +683,15 @@ export PATH="$PWD/.venv/cargo/bin:$PATH"
 export LD_LIBRARY_PATH="/opt/conda/lib:/opt/conda/lib/python3.11/site-packages/nvidia/cu13/lib:$LD_LIBRARY_PATH"
 
 cd hexagon_spatial_test/chasing_model/rust_gpu_stencil
-CARGO_TARGET_DIR="$PWD/target" cargo build --release
-# 产物：target/release/libgpu_stencil_rs.so
+CARGO_TARGET_DIR="/home/jovyan/node2/natal-core/.venv/gpu_stencil_target" cargo build --release
+# 产物：.venv/gpu_stencil_target/release/libgpu_stencil_rs.so
 ```
 
 运行四策略 demo（conda 提供 torch；Rust 通过 ctypes 加载同一 `.so`）：
 
 ```bash
 cd /home/jovyan/node2/natal-core
-export GPU_STENCIL_RS_LIB="$PWD/hexagon_spatial_test/chasing_model/rust_gpu_stencil/target/release/libgpu_stencil_rs.so"
+export GPU_STENCIL_RS_LIB="$PWD/.venv/gpu_stencil_target/release/libgpu_stencil_rs.so"
 /opt/conda/bin/python hexagon_spatial_test/chasing_model/scripts/compare_stencil_demo.py \
     --configs small --reps 50 --jobs 8
 /opt/conda/bin/python hexagon_spatial_test/chasing_model/scripts/compare_stencil_demo.py \
@@ -697,10 +700,10 @@ export GPU_STENCIL_RS_LIB="$PWD/hexagon_spatial_test/chasing_model/rust_gpu_sten
 
 ### 14.8 里程碑
 
-- [ ] R1：crate 骨架、host RNG/plan 单元测试。
-- [ ] R2：CUDA `stencil_prepare`/`stencil_gather`、C ABI、Python ctypes 包装。
-- [ ] R3：单平面 Rust vs torch/NumPy 语义与分布对照。
-- [ ] R4：small/large 四策略 HTML 重跑（small R=50、large R=3）。
+- [x] R1：crate 骨架、host RNG/plan 单元测试（6 passed）。
+- [x] R2：CUDA `stencil_prepare`/`stencil_gather`、C ABI、Python ctypes 包装。
+- [x] R3：单平面 Rust vs torch/NumPy 语义与分布对照（见 §14.10）。
+- [x] R4：small/large 四策略 HTML 重跑（small R=50、large R=3）。
 - [ ] R5：chasing 测试切换到 Rust GPU 路径；torch 版去留再定。
 
 ### 14.9 风险
@@ -711,3 +714,42 @@ export GPU_STENCIL_RS_LIB="$PWD/hexagon_spatial_test/chasing_model/rust_gpu_sten
 - 暂不支持 wrap、discrete、per-plane/per-deme/per-age rate；遇到这些输入应显式报错。
 - GPU 共享，长跑前后看 `nvidia-smi`；Rust `.so` 需与 CUDA 13.0/cudarc 0.19.9 匹配。
 - 不改 natal，避免产品门禁；但新 crate 仍需独立测试，不能把未验证的 `.so` 当作可信结果。
+
+### 14.10 实施结果（2026-11）
+
+**构建/运行**：Rust cdylib 已按 §14.7 构建；`libgpu_stencil_rs.so` 位于
+`.venv/gpu_stencil_target/release/`。small/large 均在 conda Python 下、与 torch `gpu_stencil` 同进程运行。
+
+**small R=50（15²/k7/avd0.8，100 ticks）**
+
+| 策略 | wall / migration (s/rep) | in / compute / out (s/rep) | 最终覆盖 | 总量 mean |
+|---|---|---|---|---|
+| cpu | 2.752 / 2.687 | 0 / 2.687 / 0 | 225/225 | 47211.9 |
+| NumPy stencil | 42.379 / 42.266 | 0 / 42.266 / 0 | 225/225 | 47270.1 |
+| torch gpu_stencil | 11.336 / 11.136 | 0.028 / 10.903 / 0.205 | 225/225 | 47228.4 |
+| **Rust rust_stencil** | **0.091 / 0.027** | **0.003 / 0.020 / 0.004** | 225/225 | 47237.0 |
+
+**large R=3（31²/k11/avd1.5，100 ticks）**
+
+| 策略 | wall / migration (s/rep) | in / compute / out (s/rep) | 最终覆盖 | 总量 mean |
+|---|---|---|---|---|
+| cpu | 27.332 / 26.994 | 0 / 26.994 / 0 | 961/961 | 202263.7 |
+| NumPy stencil | 778.292 / 777.918 | 0 / 777.918 / 0 | 961/961 | 201877.4 |
+| torch gpu_stencil | 44.877 / 44.166 | 0.678 / 42.452 / 1.037 | 961/961 | 202153.8 |
+| **Rust rust_stencil** | **0.415 / 0.089** | **0.017 / 0.053 / 0.019** | 961/961 | 201847.9 |
+
+**算子级验证（`validate_rust_stencil.py`）**
+
+- small R=100：Rust vs torch 平均相对差最大约 `1.7e-8`；方差比中位≈1；Rust 同 seed 逐位一致。
+- large R=50：Rust vs torch 平均相对差最大约 `5.9e-8`；方差比中位≈1；Rust 同 seed 逐位一致。
+- Rust vs NumPy exact 的均值/方差/lag 协方差在 MC 误差内；总量守恒；负值 0。
+- 计时（单平面，validation 脚本）：small cpu/torch/Rust = `0.087 / 0.093 / 0.00043 s/rep`；
+  large = `0.324 / 0.113 / 0.00079 s/rep`。Rust 的 native per-thread 实现比 torch batching 快很多，
+  但仍以算子级矩/协方差验证其正确性，而不是只看速度。
+
+**C2ST 注意**
+
+- small R=50 的 4×4 C2ST 中，`gpu_stencil` vs `rust_stencil` 的 AUC 出现 `0.129`；但同一次算子级
+  R=100/50 对拍显示两者均值/方差/lag 几乎完全一致。这是小 R、高维特征下 C2ST/逻辑回归的不稳定
+  （self-split 也出现 0.307/0.608 等异常），**不应解读为 Rust 与 torch 分布不同**。
+- C2ST 仅作为观察项；结论以算子级矩/协方差和重复性为准。

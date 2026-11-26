@@ -2,7 +2,7 @@
 
 > 状态：**方案 A 已选定**（用户决策）；**Stage 1 算子级 NumPy 原型已完成**（逐边 counter RNG）；
 > **NumPy CPU 全模型 demo 已产出**；**PyTorch GPU stencil 已作为第三策略接入 demo**（f32）；
-> Rust 产品化未做。
+> **Rust GPU stencil（ctypes cdylib，第四策略）计划已定，待实施**；natal 产品化未做。
 > 本轮冻结：迁移率 `rate=0.5`；对照目标是 **CPU CSR**；GPU FFT 近似线（M0/M1/M2）暂停。
 > 原型顺序：**NumPy 语义原型 → 独立 GPU 原型（3A，不接产品）→ 全模型小规模 → 最后接入 natal 产品**。
 > 关联：`RandomnessRealization.md` 附录 E（问题分析与 A/B 对比）、`PLAN.md`（chasing 总体计划）、M4 模板压缩设计。
@@ -245,8 +245,8 @@ $$
 - [x] 方案 A 选定（放弃 B）。
 - [x] Stage 1：NumPy 语义原型（Philox + Gamma，完整 kernel 版本）。
 - [~] Stage 2：模板/边界验证 + 内存/时间阶梯（NumPy 算子级已测；全阶梯/Rust 公平计时待补）。
-- [~] Stage 3：GPU stencil 原型（3A，不接产品）：PyTorch f32 已接入 demo；独立 operator 脚本/更细性能阶梯待补。
-- [~] Stage 4：全模型小规模差异评估（CPU CSR / NumPy stencil / GPU stencil；small R=50、large R=3）。
+- [~] Stage 3：GPU stencil 原型（3A，不接产品）：PyTorch f32 已接入 demo；Rust 重写（ctypes cdylib）待实施；独立 operator 脚本/更细性能阶梯待补。
+- [~] Stage 4：全模型小规模差异评估（CPU CSR / NumPy stencil / PyTorch GPU stencil；计划新增 Rust GPU stencil 作为第四策略；small R=50、large R=3）。
 - [ ] Stage 5（可选，最后）：接入 natal 产品（高风险）。
 
 ### 9.1 本轮产物（2026-11，NumPy CPU）
@@ -545,3 +545,169 @@ CPU CSR 为 golden；stencil 为候选。至少报告：
 5. CPU jobs / GPU batch size 的输出不变性测试（§13.2）。
 6. f32 误差随 tick 增长、峰值显存、n×κ 时间阶梯（§13.7/§13.9）。
 7. C2ST 的 TOST 等价检验与更大置换次数（§13.10）。
+
+## 14. Rust GPU stencil 重写计划（ctypes cdylib，第四策略）
+
+> 状态：**计划已定，待实施**。目标是先把当前 PyTorch `gpu_stencil` 的 Python 算法用 Rust 重写，作为
+> `rust_stencil` 第四策略接入现有 small/large demo；不引用 natal 代码，也不修改 natal。
+
+### 14.1 范围与用户已确认的决策
+
+- 新策略名：`rust_stencil`，与现有 `cpu`、`stencil`、`gpu_stencil` 并列；**不替代** torch 版。
+- 现有 `compare_stencil_demo_small.html` 和 `compare_stencil_demo_large.html` 直接覆盖重跑，变为四策略：
+  - 4 张热图、4 条 selected-deme 曲线；
+  - small R=50 做 4×4 C2ST；large R=3 仍跳过 C2ST；
+  - timing 表 4 行，`rust_stencil` 同样拆分 H2D / compute / D2H。
+- 运行环境：在 `/opt/conda/bin/python` 下同时加载 torch（`gpu_stencil`）和 Rust `.so`（`rust_stencil`）；
+  不依赖 natal，继续用 `results/homing_tensor_3type_dc0.8.npy` 缓存。
+- Rust 版限定：
+  - **f32**；
+  - **continuous sampling**；
+  - **非周期边界（wrap=False）**：越界邻居丢弃，剩余权重按 `Z_s` 归一化；
+  - **标量 rate**：与当前 Python demo 一致，一个 `f32` 应用于所有平面/deme/成虫年龄；juvenile 不迁移。
+    暂不做 per-plane、per-deme、per-sex/age 或时空变化的 rate 数组；每个 tick 传入不同标量是允许的。
+- 新 chasing 测试只使用 `rust_stencil`（或把 `rust_stencil` 视为改进后的 GPU 路径）；CPU CSR/NumPy stencil
+  只用于迁移 backend 一致性验证。
+
+### 14.2 Rust crate 结构
+
+```text
+hexagon_spatial_test/chasing_model/rust_gpu_stencil/
+├── Cargo.toml          # cudarc 0.19.9 (cuda-13020)；不依赖 pyo3/numpy/natal
+├── src/
+│   ├── lib.rs          # C ABI：create/upload/run/download/destroy
+│   ├── rng.rs          # SplitMix64、Philox4x32-10 host reference、edge id
+│   ├── plan.rs         # kernel 校验、offset、Z_s、边界
+│   └── kernels.rs      # CUDA 源码、NVRTC 编译、launcher
+└── target/release/libgpu_stencil_rs.so
+```
+
+Python 包装：
+
+```text
+scripts/gpu_stencil_rs.py   # ctypes 加载 .so，提供 GpuStencilMigrator
+```
+
+- 库名固定为 `libgpu_stencil_rs.so`。
+- 构建时把 `CARGO_TARGET_DIR` 指向 crate 内的 `target/`，避免与 natal 的 `.venv/cargo-target` 混淆；
+  Python 包装优先读 `GPU_STENCIL_RS_LIB`，否则用默认相对路径。
+- 使用 ctypes 的原因：同一 `.so` 可被 conda Python 3.11 与 `.venv` Python 3.13 加载，不需要为两个
+  Python ABI 分别构建 PyO3 扩展。
+
+### 14.3 C ABI 与 Python API
+
+C ABI（返回状态码；Python 侧转成异常）：
+
+```text
+gpu_stencil_create(rows, cols, n_planes, kernel_ptr, kernel_len, out_handle)
+gpu_stencil_upload(handle, fields_ptr)
+gpu_stencil_run(handle, rate, seed, tick)
+gpu_stencil_download(handle, out_ptr)
+gpu_stencil_destroy(handle)
+```
+
+Python：
+
+```python
+from gpu_stencil_rs import GpuStencilMigrator
+
+mig = GpuStencilMigrator(rows, cols, n_planes, kernel)
+mig.upload(fields)             # f32 (P, rows*cols), H2D
+mig.run(rate, seed, tick)      # 2 个 CUDA kernel，同步结束
+out = mig.download()           # f32 (P, rows*cols), D2H
+# 或 out = mig.migrate(fields, rate, seed, tick)
+```
+
+- 输入/输出必须是 C-contiguous `float32`；Python 包装负责校验和复制。
+- `kernel` 是当前 Python demo 的归一化 kernel；Rust 内部跳过中心、计算 `Z_s`、处理非 wrap 边界。
+- `upload/run/download` 分开是为了保留 H2D / compute / D2H 计时。
+
+### 14.4 Rust 算法（与当前 torch gpu_stencil 对齐）
+
+- **RNG**：独立实现 SplitMix64、Philox4x32-10、128-bit counter：
+  - `c0,c1 = edge_id` 低/高 32 位；
+  - `c2,c3 = draw block` 低/高 32 位；
+  - 每条边独立 `RngState`，`outbound_A`/`outbound_B`/`gamma` 使用不同 role key；
+  - edge id：
+    ```text
+    base = (tick*n_planes + plane) * n*n
+    outbound: base + source
+    gamma:    base + source*n + destination
+    ```
+  - 24-bit uniform `(u32 >> 8) * 2^-24`；Box-Muller normal，`u1 >= 1e-7`。
+- **Gamma**：Marsaglia–Tsang；`shape<1` boost；`shape<=EPS -> 0`；大 shape 用正态近似。
+- **连续二项**：`rate<=EPS -> 0`、`rate>=1-EPS -> value`、`value<=1+EPS -> value*rate`；
+  否则 Beta 比例 = `Ga/(Ga+Gb)`，`alpha=max(rate*(value-1),EPS)`，`beta=max((1-rate)*(value-1),EPS)`。
+- **两个 kernel**：
+  - `stencil_prepare`：每线程一个 `(plane, source)`；抽 `O_s`；遍历 offset，用 per-edge RNG 抽 `G`，
+    累加 `S_s`；写 `Y=N-O`、`O`、`S`。
+  - `stencil_gather`：每线程一个 `(plane, destination)`；遍历 offset，用同一 edge key 重放 `G`；
+    `X=O_s*G/S_s`（`O_s<=1` 或 `S_s<=EPS` 时用 `O_s*w`）；固定顺序求和写 `Y_d`。
+- 无 atomics；每线程本地求和；f32。
+- `rate` 是标量参数，所有平面共用；`rate=0/1` 走短路。
+
+### 14.5 Python demo 集成
+
+- `compare_stencil_demo.py`：
+  - `STRATEGIES = ("cpu", "stencil", "gpu_stencil", "rust_stencil")`；
+  - `DISPLAY` 同步为 4；`COLORS` 增加 `rust_stencil`；
+  - 新增 `stencil_migrate_data_rust`，内部用 `GpuStencilMigrator` 的 upload/run/download 计时；
+  - GPU 策略顺序执行；CPU 策略仍可多 worker；
+  - C2ST 使用 `list(DISPLAY)`，small R=50 生成 4×4，large R=3 跳过。
+- 现有 torch `gpu_stencil` 保留为 reference；Rust 验证通过后再决定是否删除或降级。
+- 新的 chasing demo 只使用 `rust_stencil`（或 `gpu_stencil` 的 Rust 后端），不再跑 CPU CSR/NumPy stencil 大场。
+
+### 14.6 验证计划
+
+1. Rust host 测试：SplitMix64/Philox 已知向量、edge id、offset/Z、形状/非法输入。
+2. GPU 单平面：
+   - 同 seed 两次 `rust_stencil` 逐位；
+   - `rust_stencil` vs torch `gpu_stencil`：同 seed 输出差异、分布；
+   - `rust_stencil` vs NumPy exact/CPU CSR：均值、方差比、lag 协方差、总量、负值、守恒。
+3. 边界：角/边/内部、`O_s<=1`、`S_s<=EPS`、空行、`rate=0/1`、`n_planes=1`。
+4. 全模型四策略：small R=50、large R=3；覆盖/前沿/总量/选定 deme/4×4 C2ST；timing。
+5. 构建/静态检查：Rust `cargo fmt --check`、`cargo clippy -- -D warnings`、`cargo test`；
+   Python `ruff`、`py_compile`。
+6. 不改 natal，因此不触发 natal 产品门禁；`phase0` 理论上不受影响，可作为额外 sanity check。
+
+### 14.7 构建与运行
+
+```bash
+cd /home/jovyan/node2/natal-core
+source .venv/bin/activate
+export RUSTUP_HOME="$PWD/.venv/rustup" CARGO_HOME="$PWD/.venv/cargo"
+export PATH="$PWD/.venv/cargo/bin:$PATH"
+export LD_LIBRARY_PATH="/opt/conda/lib:/opt/conda/lib/python3.11/site-packages/nvidia/cu13/lib:$LD_LIBRARY_PATH"
+
+cd hexagon_spatial_test/chasing_model/rust_gpu_stencil
+CARGO_TARGET_DIR="$PWD/target" cargo build --release
+# 产物：target/release/libgpu_stencil_rs.so
+```
+
+运行四策略 demo（conda 提供 torch；Rust 通过 ctypes 加载同一 `.so`）：
+
+```bash
+cd /home/jovyan/node2/natal-core
+export GPU_STENCIL_RS_LIB="$PWD/hexagon_spatial_test/chasing_model/rust_gpu_stencil/target/release/libgpu_stencil_rs.so"
+/opt/conda/bin/python hexagon_spatial_test/chasing_model/scripts/compare_stencil_demo.py \
+    --configs small --reps 50 --jobs 8
+/opt/conda/bin/python hexagon_spatial_test/chasing_model/scripts/compare_stencil_demo.py \
+    --configs large --reps 3 --jobs 3
+```
+
+### 14.8 里程碑
+
+- [ ] R1：crate 骨架、host RNG/plan 单元测试。
+- [ ] R2：CUDA `stencil_prepare`/`stencil_gather`、C ABI、Python ctypes 包装。
+- [ ] R3：单平面 Rust vs torch/NumPy 语义与分布对照。
+- [ ] R4：small/large 四策略 HTML 重跑（small R=50、large R=3）。
+- [ ] R5：chasing 测试切换到 Rust GPU 路径；torch 版去留再定。
+
+### 14.9 风险
+
+- C ABI 指针/生命周期错误；Python 包装必须校验形状、dtype、连续性、空指针。
+- f32 数学函数与 torch 可能有末位差异；只要求分布一致，逐位作为观察项。
+- 每线程循环 offset 的性能未知；需要与 torch/CPU 实测比较。
+- 暂不支持 wrap、discrete、per-plane/per-deme/per-age rate；遇到这些输入应显式报错。
+- GPU 共享，长跑前后看 `nvidia-smi`；Rust `.so` 需与 CUDA 13.0/cudarc 0.19.9 匹配。
+- 不改 natal，避免产品门禁；但新 crate 仍需独立测试，不能把未验证的 `.so` 当作可信结果。

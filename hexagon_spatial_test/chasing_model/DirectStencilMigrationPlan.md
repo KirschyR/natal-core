@@ -1071,8 +1071,8 @@ migration 本身的倍数更大（400–500×），compute 分项的倍数约 50
 - 修改 `compare_stencil_demo.py`：
   - 移除 C2ST/AUC/accuracy 调用与图片；
   - 新增算子级一致性汇总表；
-  - 新增 Energy Distance / MMD² 下三角热图（下三角为观测值 + 置换 p，对角线为 self-split 均值；
-    颜色越深/数值越大表示分布越远）；
+  - 新增 Energy Distance / MMD² 下三角热图，并在 HTML 中**并排一行展示**（下三角为观测值 +
+    置换 p，对角线为 self-split 均值；颜色越深/数值越大表示分布越远）；
   - HTML 文案改为中文，并为两个指标写明“怎么看/说明了什么”；
   - timing 表新增 `total elapsed (s)`：每个策略整个 batch 的实际流逝时间（不是多 worker 时间之和）。
 - `compare_strategies_v3.py` 的旧 C2ST 函数保留给历史脚本，但当前 demo 不再调用。

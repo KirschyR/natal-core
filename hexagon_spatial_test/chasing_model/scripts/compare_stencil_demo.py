@@ -409,10 +409,11 @@ def _full_model_section(
             "本配置只展示算子级结果与曲线/总量，不对多维分布做置换检验。</p>"
         )
     features = full_model["features"]
+    reps_text = " / ".join(f"{method}: {reps}" for method, reps in full_model["reps"].items())
     parts = [
         "<h3>整模型两样本一致性</h3>",
         (
-            f"<p>R = {full_model['reps']}；保留特征 {features['n_kept_features']}"
+            f"<p>R = {reps_text}；保留特征 {features['n_kept_features']}"
             f"/{features['n_input_features']}（剔除近常数/饱和列）；"
             f"RBF 带宽 = {full_model['rbf_sigma']:.3g}；置换次数 999，"
             "self-split 20 次。Energy Distance 使用标准经验 V 统计量，"
@@ -430,15 +431,29 @@ def _full_model_section(
             "覆盖/前沿曲线一起判读，不能只看单个 p 值。</p>"
         ),
     ]
+    heatmaps: list[str] = []
     if energy_png is not None and energy_png.exists():
-        parts.append(
+        heatmaps.append(
+            '<div style="flex:1 1 420px;min-width:360px;max-width:560px">'
             "<h4>Energy Distance（下三角：观测值/p；对角线：self-split）</h4>"
-            f'<img src="data:image/png;base64,{_image_uri(energy_png)}">'
+            f'<img style="width:100%;height:auto" '
+            f'src="data:image/png;base64,{_image_uri(energy_png)}">'
+            "</div>"
         )
     if mmd_png is not None and mmd_png.exists():
-        parts.append(
+        heatmaps.append(
+            '<div style="flex:1 1 420px;min-width:360px;max-width:560px">'
             "<h4>MMD²（下三角：观测值/p；对角线：self-split）</h4>"
-            f'<img src="data:image/png;base64,{_image_uri(mmd_png)}">'
+            f'<img style="width:100%;height:auto" '
+            f'src="data:image/png;base64,{_image_uri(mmd_png)}">'
+            "</div>"
+        )
+    if heatmaps:
+        parts.append(
+            '<div style="display:flex;justify-content:center;gap:12px;'
+            'flex-wrap:wrap;align-items:flex-start">'
+            + "".join(heatmaps)
+            + "</div>"
         )
     return "".join(parts)
 

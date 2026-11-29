@@ -3082,7 +3082,7 @@ large R=3（31²/k11/avd1.5，100 ticks）：
 - 修改 `scripts/compare_stencil_demo.py`：
   - timing 增加 `total_elapsed_seconds`（整个策略 batch 实际流逝时间）；
   - 移除 C2ST；
-  - 新增算子表、Energy/MMD 下三角热图（中文说明“怎么看/说明了什么”）；
+  - 新增算子表、Energy/MMD 下三角热图（两张热图并排一行；中文说明“怎么看/说明了什么”）；
   - R<30 自动跳过整模型检验；
   - HTML 文案改为中文。
 - 重跑：

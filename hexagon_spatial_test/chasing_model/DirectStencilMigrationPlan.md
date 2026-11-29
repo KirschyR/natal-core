@@ -8,6 +8,110 @@
 > 关联：`RandomnessRealization.md` 附录 E（问题分析与 A/B 对比）、`PLAN.md`（chasing 总体计划）、M4 模板压缩设计。
 > 范围：`recon/hex-model`。原型在复现脚本/独立 harness；产品化属高风险（根 `EVALUATE.md` + 全量门禁 + 独立复核）。
 
+## 导读：项目背景与数学模型（给新读者/其他 AI）
+
+> 这一节是“最小完整背景”，只解释项目在做什么、模型是什么、为什么要直接 stencil。后文 §1–§16
+> 是实现细节、验证矩阵和性能分析。
+
+### B1. 项目目标
+
+本项目在 `recon/hex-model` 分支上，用 **natal-core** 的六边形（hex）空间、年龄结构种群框架，
+研究 **基因驱动在空间中的传播**。当前分两条线：
+
+1. **迁移算子线**（本文件主线）：在随机空间模型中，用 **直接 stencil（方案 A）** 替代完整 CSR，
+   在保持 CPU CSR 随机语义的前提下，把内存从 `O(n·κ²)` 降到 `O(n+κ²)`，并实现 NumPy CPU /
+   PyTorch GPU / Rust GPU 原型。
+2. **chasing 线**（后续）：在随机、均一环境的较大场域中，用 **抑制型驱动** 观察 drive 与 WT
+   的持续空间共存/移动波前（chasing）。当前 small/large demo 仍是 **修改型驱动**，只用于迁移后端
+   对照，不是 chasing 结果。
+
+**重要**：论文的 hex 模型是确定性、连续计数、无随机性的；论文自己指出这无法刻画 chasing。
+本项目是在 natal 上补随机性并研究 chasing，**不是**逐图复现论文的 chasing（论文没有 chasing 图）。
+
+### B2. 空间、生命周期与随机性
+
+- **空间**：六边形网格，矩形 `rows × cols`，共 `n = rows·cols` 个 deme；当前 demo **非周期边界**
+  （`wrap=False`），越界目的地丢弃，剩余核权重重新归一化。
+- **生命周期**：一个 tick = 一周；固定顺序 **R（繁殖）→ S（密度调节/存活）→ A（老化）→ migration**。
+  迁移发生在 tick 末尾。
+- **年龄结构**：2 个幼期 + 5 个雄成虫期 + 8 个雌成虫期（共享 10 个年龄槽，雄龄后段零填充）。
+- **遗传**：迁移 demo 用 3 型最小模型 `WT|WT`、`WT|Drive`、`Drive|Drive`（无 resistance）；
+  chasing 目标需要抑制型驱动（DD 雌性不育、WD 雌性可育；释放双性 WD），目前尚未在该 demo 实现。
+- **随机性**：当前用连续采样（Poisson 产卵、二项/多项存活与性别、Beta/Dirichlet 迁移），
+  不是离散 Wright–Fisher；固定 seed 可复现。连续采样在 `N<=1`、`O<=1` 等分支会退化为确定性均值。
+- **环境**：当前/计划中的 chasing 设定为**均一环境，无额外避难所**；WT 残余只能由低密度/随机过程
+  自然产生。
+
+### B3. CPU CSR 的随机迁移语义（golden reference）
+
+记源 deme 的计数为 `N_s`，迁移率 `ρ`（本轮 `ρ=0.5`）。核去中心后为 `K'(u)`，只依赖位移 `u`；
+源 `s` 的有效位移集合为 `valid(s)`，`Z_s = Σ_{u∈valid(s)} K'(u)`，归一化权重
+`w_{s,d} = K'(d-s)/Z_s`。
+
+**出境量**（连续二项/Beta）：
+
+```text
+O_s = N_s · B_s,   B_s ~ Beta(ρ(N_s-1), (1-ρ)(N_s-1))
+```
+
+`N_s <= 1` 时直接取 `O_s = ρ·N_s`。
+
+**目的地分配**（连续多项/Dirichlet）：
+
+```text
+G_{s,d} ~ Gamma(w_{s,d}·(O_s-1), 1)
+S_s = Σ_d G_{s,d}
+X_{s,d} = O_s · G_{s,d} / S_s
+```
+
+`O_s <= 1` 或 `S_s <= EPS` 时退化为确定性 `X_{s,d}=O_s·w_{s,d}`。
+
+**合成**：
+
+```text
+Y_d = (N_d - O_d) + Σ_{s≠d} X_{s,d}
+```
+
+逐源守恒 `Σ_d X_{s,d}=O_s`，全局守恒 `Σ_d Y_d=Σ_d N_s`。CPU CSR 按源、按 CSR 行顺序消耗
+一个 NumPy RNG 流；这是当前分布对照的 golden（目前是 NumPy 镜像，尚未与 natal Rust CPU CSR
+做交叉核对，见 §13.8）。
+
+### B4. 直接 stencil（方案 A）做什么
+
+完整 CSR 为每个源保存 `κ²-1` 条边，内存 `O(n·κ²)`。直接 stencil 不保存 CSR，只保存 `κ×κ`
+核模板，用 **逐边 counter-based RNG + 两遍重算**：
+
+- **Pass 1（逐源）**：抽 `O_s`；遍历模板 offset，抽每条边的 `G_{s,d}`，累加 `S_s`；只保存
+  `O_s/S_s/Z_s`（各 `O(n)`），不保存逐边量。
+- **Pass 2（逐目的地）**：从目的地反推源，按固定 offset 顺序用**同一逐边 key** 重放 `G_{s,d}`，
+  计算 `X_{s,d}=O_s·G_{s,d}/S_s` 并求和；无 atomics，固定求和顺序。
+- **RNG**：Philox4x32-10；key 区分 `outbound_A`/`outbound_B`/`gamma`；edge key 区分
+  `(seed, tick, plane, source, destination)`；同 key 可重放。
+- **内存/时间**：内存 `O(n+κ²)`；时间仍是 `O(n·κ²)`，约 2× Gamma 抽样；省的是内存，不是把时间
+  降到 `O(n log n)`（那是 route A FFT，仅确定性）。
+
+### B5. 当前实现与对照
+
+| 后端 | 语言/设备 | 精度 | 说明 |
+|---|---|---|---|
+| `cpu` | NumPy CPU | f64 | natal CPU CSR 的 NumPy 镜像 |
+| `stencil` | NumPy CPU | f64 | 方案 A 直接 stencil |
+| `gpu_stencil` | PyTorch CUDA | f32 | Python 层原型，逐 offset/batch 张量操作 |
+| `rust_stencil` | Rust CUDA cdylib | f32 | 独立 crate + ctypes；两 kernel/ tick，per-thread offset |
+
+small：15²/k7/avd0.8、100 ticks、R=50；large：31²/k11/avd1.5、100 ticks、R=3。
+对照指标：per-deme 均值、方差比、lag 平均协方差、总量 mean/std、负值、守恒、同 seed 可复现；
+全模型看覆盖/前沿/总量/选定 deme 曲线。详细检验矩阵见 §13，Rust 结果见 §14.10，C2ST 问题与改进
+见 §16。
+
+### B6. 阅读顺序建议
+
+1. 想理解模型：先读 B1–B3；
+2. 想理解 stencil 算法：读 B4 + §3；
+3. 想理解验证：读 §13；
+4. 想看当前结果/性能：读 §14.10、§15；
+5. 想改进 C2ST：读 §16。
+
 ## 0. 决策摘要（2026-11 更新）
 
 - **问题**：完整 CSR（以及随机路径的 forward scratch + reverse CSR）内存为 $O(n\kappa^2)$；当平面 deme 数
@@ -753,3 +857,126 @@ export GPU_STENCIL_RS_LIB="$PWD/.venv/gpu_stencil_target/release/libgpu_stencil_
   R=100/50 对拍显示两者均值/方差/lag 几乎完全一致。这是小 R、高维特征下 C2ST/逻辑回归的不稳定
   （self-split 也出现 0.307/0.608 等异常），**不应解读为 Rust 与 torch 分布不同**。
 - C2ST 仅作为观察项；结论以算子级矩/协方差和重复性为准。
+
+## 15. Rust 相对 Python/torch 的性能差异（原因分析）
+
+### 15.1 实测
+
+| 配置 | torch `gpu_stencil` migration | Rust `rust_stencil` migration | 倍数 |
+|---|---|---|---|
+| small 15²/k7，100 ticks，R=50 | 11.136 s/rep | 0.027 s/rep | ~410× |
+| large 31²/k11，100 ticks，R=3 | 44.166 s/rep | 0.089 s/rep | ~495× |
+
+wall time（含 lifecycle）从 `11.3 → 0.091 s/rep`（small）、`44.9 → 0.415 s/rep`（large），约 100×；
+migration 本身的倍数更大（400–500×），compute 分项的倍数约 500–800×。这不是 GPU 硬件或模型变化，
+而是实现层次的差异。
+
+### 15.2 原因
+
+1. **torch 版是 Python 层原型**
+   - 每个 tick 把 offset 分批，每批构造 `source_cat/destination_cat/weight_cat/alpha/edge` 等大量张量；
+   - `_gamma_draw` 的拒绝采样循环多次 `bool(any())`，每次都会触发 host↔device 同步；
+   - 每个 offset/batch 产生多个 kernel launch；
+   - 有 advanced indexing、临时 buffer、Python 循环和函数调用开销。
+   在 `P=48, n=225/961, k=7/11` 的规模下，这些开销远大于实际 GPU 数学计算。
+
+2. **Rust 版是定制 CUDA kernel**
+   - 每个 tick 只有 **2 个 kernel**：`stencil_prepare` + `stencil_gather`；
+   - 每个线程负责一个 `(plane, source)` 或 `(plane, destination)`，在 kernel 内循环所有 offset；
+   - RNG 状态在寄存器/局部变量中，Gamma 采样内联；无逐边 scratch、无 atomics；
+   - 没有 Python 循环、没有逐 offset launch、没有 host-device 同步（只在 tick 末尾 synchronize）。
+
+3. **wall 与 migration 的差别**
+   - wall 还包含 CPU lifecycle（繁殖/存活/老化）和记录；Rust migration 变得很小后，lifecycle 成为
+     固定底噪，所以 wall 的倍数（~100×）小于 migration/compute 的倍数（~400–800×）。
+
+4. **不是“Rust 比 NumPy CPU 快 100×”的普适结论**
+   - 这是“定制 CUDA kernel”对“Python 层 torch 原型”的比较；如果 torch 也写成单 kernel/CUDA graph/
+     自定义 op，差距会大幅缩小。
+   - Rust 的快速来自消除 host 编排和 launch 开销，不代表未来 natal 产品路径的最终性能。
+
+### 15.3 正确性证据（为什么不是“跳过了计算”）
+
+- 算子级 small R=100 / large R=50：Rust vs torch 平均相对差最大 ~`1.7e-8 / 5.9e-8`，方差比中位≈1，
+  lag 协方差几乎一致。
+- Rust vs NumPy exact：均值/方差/lag 在 MC 误差内；总量守恒；负值 0。
+- 同 seed 两次 Rust 运行逐位一致；单 tick 输出与 torch 接近（f32 差异 ~`1e-5` 量级）。
+- Rust compute 约 `0.2 ms/tick`（small）、`0.5 ms/tick`（large），对相应 edge 数是合理的。
+
+### 15.4 边界
+
+- Rust 版目前 f32、continuous、非 wrap、标量 rate；性能数字只对应这些配置。
+- `torch` 版保留为 reference；它的慢不代表 GPU 不可用，而是原型实现开销大。
+- 性能比较不是本项目的生物结论；chasing 结论仍以覆盖/前沿/共存/固定概率为准。
+
+## 16. C2ST 改进方案
+
+### 16.1 当前 C2ST 的问题
+
+当前 `compare_strategies_v3.py` 的 C2ST 在 small R=50 下出现：
+
+- `gpu_stencil` vs `rust_stencil`：accuracy≈0.18、AUC≈0.13、置换 p=1.0；
+- `stencil` 自比（25 vs 25）：accuracy≈0.32、AUC≈0.31、p=1.0；
+- 但算子级 R=100/50 的 Rust vs torch 均值/方差/lag 几乎完全一致。
+
+原因不是模型分布不同，而是 C2ST 方法/特征在当前设置下不稳定：
+
+1. **样本量小**：R=50；自比只有 25 vs 25；5 折 CV 的验证折很小。
+2. **特征维数高**：`_feature_matrix` 约 45 维（4 tick × 9 量 + mean/SD/T50），相对样本量偏大。
+3. **近常数/饱和特征**：coverage、front、T50 等在晚期常接近常数；微小差异被标准化放大。
+4. **分类器过拟合**：逻辑回归 `L2=1e-2` 偏弱；高维小样本下容易过拟合/反相关。
+5. **p 值口径**：`_c2st_pair` 的 p 只基于 accuracy 的单侧 `null >= observed`；accuracy 低于 0.5
+   时 p=1，不代表“分布相同”，也不代表“分布不同”。AUC 没有进入 p 值。
+6. **配对 seed**：`gpu_stencil` 与 `rust_stencil` 共享 lifecycle/edge key，轨迹是配对的；C2ST 却把
+   它们当独立样本。配对方法更适合做逐 replicate 的配对差异检验。
+
+### 16.2 改进方案（分阶段）
+
+**阶段 1：修数据/特征**
+
+- C2ST 至少用 small R=100–300；R=50 只作探索。
+- 去掉零方差/近零方差特征；对特征做稳健标准化（用 pooled 或训练折；SD 下限）。
+- 降维：PCA/FPCA 到 10–20 维，或手工选少量稳定特征：
+  - 4 个 tick 的 4 个 selected deme drive（16 维）；
+  - 4 个 tick 的总量（4 维）；
+  - 4 个 tick 的 front（4 维）；
+  - T50（1 维）；
+  - 合计约 25 维，仍建议 PCA。
+- 对 `gpu_stencil` vs `rust_stencil`，优先做**配对分析**：同 seed/tick 的逐特征差、均值差 CI、
+  Wilcoxon/配对 t；C2ST 不是最适合的工具。
+
+**阶段 2：改检验**
+
+- 用**双侧/绝对偏差**：检验 `|accuracy-0.5|` 或 `|AUC-0.5|`，而不是单侧 accuracy。
+- 增加置换次数（B=200–999），报告置换 p 的下限；不要用 20 次置换的 0.0476 当精细 p。
+- 用更强的正则（L2=0.1–1.0）或更简单的分类器（最近质心、线性判别）以减少过拟合。
+- 校准：对每个方法做多次 self-split（如 20 次），报告 self-split AUC 的分布，而不是单次值。
+- 等价检验：预先设 `delta`（如 AUC 0.5±0.1），用 TOST 或 bootstrap CI 判断“可合并”；
+  “p>0.05”不能证明等价。
+- 辅助/替代：MMD、energy distance、per-deme KS/AD（带 BH 校正）；算子级矩/协方差仍是主证据。
+
+**阶段 3：报告口径**
+
+- 主结论用算子级：per-deme 均值、方差比、lag 协方差、总量、守恒、负值。
+- 整模型用覆盖/前沿/T50/总量/选定 deme 的 CI；C2ST 只作辅助。
+- 若 C2ST 的 self-split 明显偏离 0.5（如 0.31/0.61），先检查特征/R/分类器，不要解释为方法差异。
+- 对 GPU vs Rust：报告配对差异的均值/CI，而不是 C2ST AUC。
+
+### 16.3 建议的实现步骤
+
+1. 新脚本 `scripts/c2st_improved.py`（不改现有 HTML）：
+   - 读取 `results/stencil_demo/*/series.npz`；
+   - 构造低维/去饱和特征，或 PCA；
+   - 实现双侧置换、B=999、多次 self-split、TOST/MMD；
+   - 输出 JSON（AUC/accuracy、CI、p、self-split 分布）。
+2. 先用 small R=50 的现有 series 验证实现；这些数据不足以下结论，只检查代码与校准。
+3. 再用 small R=100–300 的新结果做正式 C2ST；large 只在 R≥30 时做，否则只报曲线/矩。
+4. 将 C2ST 结论与算子级矩/协方差、覆盖/前沿 CI 一起报告；不一致时以矩/协方差和配对差异为准。
+
+### 16.4 判读建议
+
+- **不要**用当前 `acc=0.18/AUC=0.13` 或 `self acc=0.32/AUC=0.31` 声称 Rust 与 torch 分布不同；
+  它们与算子级结果矛盾，且 p=1.0。
+- 若改进后的 C2ST 在 R≥100 下 AUC 仍显著偏离 0.5，先检查是否有系统性 f32 偏差；若有，再用
+  配对差异定位是哪个特征/时间点。
+- 最终“是否可合并”应结合生物学指标（覆盖、前沿、共存/固定概率）预设容差，而不是只看 C2ST。

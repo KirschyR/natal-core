@@ -2955,3 +2955,105 @@ large R=3（31²/k11/avd1.5，100 ticks）：
   源未变，但 full HTML 未在 pin 后重跑。若 evaluator 要求严格一致，可重跑 small/large。
 - 仅 f32/continuous/非 wrap/标量 rate；不支持 chase 之外的 rate 细化。
 - 未接入 natal，未做 chasing S1/S2；未 commit/push。
+
+## §46 — CuPy RawKernel 替换 Python `gpu_stencil`（主 agent）
+
+### 46.0 范围与风险分类
+
+- 新增 CuPy RawKernel 后端，替换 `compare_stencil_demo.py` 中 `gpu_stencil` 的 PyTorch 实现；
+  torch 脚本 `direct_stencil_migration_torch.py` 保留为 reference，不再被 compare 调用。
+- CUDA 源码抽到 `scripts/gpu_stencil_kernels.cu`，Rust 与 CuPy 共用。
+- 当前 HTML 只展示 `cpu / gpu_stencil(CuPy) / rust_stencil`；CPU NumPy `stencil` 因耗时不再展示。
+- 不改 natal；不改迁移算法/生命周期；C2ST 面板暂保持原样（评估重构见 RandomnessRealization 附录 F，未实施）。
+- 风险分类：局部原型代码修改（复现目录 + 独立 CuPy venv），不触发 natal 产品门禁。
+
+### 46.1 改动清单
+
+- 新增 `scripts/direct_stencil_migration_cupy.py`：
+  - `CuPyStencilMigrator`，`cp.RawModule` 编译两个 kernel；
+  - `upload/run/download/migrate`；f32/continuous/非 wrap/标量 rate。
+- 新增共享 CUDA 源码 `scripts/gpu_stencil_kernels.cu`；
+  - Rust `scripts/rust_gpu_stencil/src/kernels.rs` 改为 `include_str!`；
+  - CuPy 直接读取同一文件。
+- 修改 `scripts/compare_stencil_demo.py`：
+  - `STRATEGIES/DISPLAY = ("cpu","gpu_stencil","rust_stencil")`；
+  - `gpu_stencil` 改为 CuPy；`_gpu_warmup`、upload/run/download 计时同步调整；
+  - 不新增 compare 脚本。
+- 新增结果：
+  - `results/cupy_gpu_stencil_validation.json`；
+  - 覆盖 `results/stencil_demo/{small,large}/{summary.json,series.npz}`；
+  - 覆盖 `results/html/compare_stencil_demo_{small,large}.html`。
+- 环境：独立 venv `~/.venvs/hex-cupy`（Python 3.11），
+  `numpy 2.4.6 / scipy 1.17.1 / matplotlib 3.11.2 / cupy-cuda13x 14.2.0`。
+
+### 46.2 自测命令与结果
+
+构建/检查：
+
+```bash
+# Rust（共享 .cu 后）
+cd hexagon_spatial_test/chasing_model/scripts/rust_gpu_stencil
+CARGO_TARGET_DIR="/home/jovyan/node2/natal-core/.venv/gpu_stencil_target" cargo fmt --check
+CARGO_TARGET_DIR="/home/jovyan/node2/natal-core/.venv/gpu_stencil_target" cargo clippy --release -- -D warnings
+CARGO_TARGET_DIR="/home/jovyan/node2/natal-core/.venv/gpu_stencil_target" cargo test --release
+
+# Python
+.venv/bin/ruff check hexagon_spatial_test/chasing_model/scripts/compare_stencil_demo.py \
+    hexagon_spatial_test/chasing_model/scripts/direct_stencil_migration_cupy.py
+.venv/bin/python -m py_compile ...  # 同上两个文件
+```
+
+- Rust：`6 passed`；fmt/clippy 通过。
+- Python：ruff/py_compile 通过。
+- CuPy RawKernel 简单 kernel 编译/运行通过。
+
+四策略脚本（当前三策略）：
+
+```bash
+source ~/.venvs/hex-cupy/bin/activate
+export LD_LIBRARY_PATH="/opt/conda/lib:/opt/conda/lib/python3.11/site-packages/nvidia/cu13/lib:$LD_LIBRARY_PATH"
+python hexagon_spatial_test/chasing_model/scripts/compare_stencil_demo.py --configs small --reps 50 --jobs 8
+python hexagon_spatial_test/chasing_model/scripts/compare_stencil_demo.py --configs large --reps 3 --jobs 3
+```
+
+small R=50（15²/k7/avd0.8，100 ticks）：
+
+| 策略 | wall / migration (s/rep) | in / compute / out (s/rep) | 覆盖 | 总量 mean |
+|---|---|---|---|---|
+| cpu | 2.631 / 2.572 | 0 / 2.572 / 0 | 225/225 | 47211.9 |
+| **gpu_stencil（CuPy）** | **0.066 / 0.0165** | **0.00304 / 0.01215 / 0.00131** | 225/225 | 47232.7 |
+| **rust_stencil** | **0.070 / 0.0219** | **0.00134 / 0.01927 / 0.00125** | 225/225 | 47237.0 |
+
+large R=3（31²/k11/avd1.5，100 ticks）：
+
+| 策略 | wall / migration (s/rep) | in / compute / out (s/rep) | 覆盖 | 总量 mean |
+|---|---|---|---|---|
+| cpu | 21.489 / 21.318 | 0 / 21.318 / 0 | 961/961 | 202263.7 |
+| **gpu_stencil（CuPy）** | **0.195 / 0.039** | **0.00707 / 0.02917 / 0.00268** | 961/961 | 201974.4 |
+| **rust_stencil** | **0.210 / 0.055** | **0.00361 / 0.04883 / 0.0029** | 961/961 | 201847.9 |
+
+算子级验证（`results/cupy_gpu_stencil_validation.json`）：
+
+- small R=100：CuPy vs Rust 平均相对差最大 ~`1.45e-8`；CuPy vs CPU ~`3.4e-8`；方差比≈1。
+- large R=50：CuPy vs Rust ~`5.1e-8`；CuPy vs CPU ~`1.4e-4`；方差比≈1。
+- 同 seed CuPy 两次运行逐位；总量守恒；负值 0。
+- 单平面计时：small CuPy/Rust=`0.00036/0.00017 s/rep`；large=`0.00055/0.00051 s/rep`。
+
+### 46.3 请 evaluator 核对
+
+1. CuPy RawKernel 与 Rust 是否确实共用同一 `.cu` 源码；两侧 kernel 参数/edge id/role key 是否一致。
+2. `gpu_stencil` 是否已完全从 torch 切换到 CuPy；torch 文件是否仍仅作 reference、未被 compare 调用。
+3. HTML 是否只含 `cpu / gpu_stencil / rust_stencil` 三策略；CPU NumPy `stencil` 是否正确移出。
+4. 计时是否仍拆分 H2D/compute/D2H；CuPy upload/run/download 的顺序与同步是否正确。
+5. 算子级 CuPy vs Rust vs CPU 的均值/方差/lag/守恒是否支持“分布一致”。
+6. Rust 共享 `.cu` 重构后 cargo fmt/clippy/test 是否通过。
+7. ruff/py_compile、HTML 数值格式/表格/空矩阵检查。
+
+### 46.4 残余风险 / 未检查
+
+- CuPy 在独立 venv，需手动设置 `LD_LIBRARY_PATH`；不是 natal 依赖。
+- 当前 C2ST 仍是旧实现；small R=50 的 3×3 C2ST 仍不稳定（AUC 0.38–0.64），
+  评估体系重构（Energy Distance/MMD）只在 `RandomnessRealization.md` 附录 F 中规划，
+  尚未实施。
+- CPU NumPy stencil 不再展示，但代码保留；大场 CPU 结果仍是历史数据。
+- 仅 f32/continuous/非 wrap/标量 rate；未接入 natal；未做 chasing S1/S2；未 commit/push。

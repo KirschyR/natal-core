@@ -1,21 +1,20 @@
-"""Full-model demo: CPU CSR, NumPy stencil, and PyTorch GPU stencil.
+"""Full-model demo: CPU CSR, CuPy stencil, and Rust CUDA stencil.
 
 Runs the same three-type RSA hex population as ``compare_strategies_v3.py``
 and swaps only the migration backend:
 
 * ``cpu``         -- NumPy mirror of natal's continuous CSR;
-* ``stencil``     -- NumPy two-pass counter RNG stencil;
-* ``gpu_stencil`` -- the same two-pass stencil on CUDA with torch float32;
+* ``gpu_stencil`` -- the same two-pass stencil via CuPy RawKernel;
 * ``rust_stencil`` -- the same algorithm in the standalone Rust CUDA cdylib.
 
 The GPU lifecycle stays on the CPU, so each tick copies adult planes to the GPU
-and back.  Timing is per replicate; for ``gpu_stencil`` it includes H2D,
-GPU compute, and D2H, reported separately.
+and back.  Timing is per replicate; GPU strategies include H2D, GPU compute,
+and D2H, reported separately.
 
 The script does not require natal: the homing tensor is loaded from a cached
-``.npy`` when natal is unavailable.  Run it with the conda Python that has torch:
+``.npy`` when natal is unavailable.  Run it with the CuPy virtualenv.
 
-    /opt/conda/bin/python hexagon_spatial_test/chasing_model/scripts/compare_stencil_demo.py \
+    ~/.venvs/hex-cupy/bin/python hexagon_spatial_test/chasing_model/scripts/compare_stencil_demo.py \
         --configs small --reps 50 --jobs 8
 """
 
@@ -38,14 +37,14 @@ import numpy as np  # noqa: E402
 HERE = Path(__file__).resolve().parent.parent
 RESULTS = HERE / "results" / "stencil_demo"
 HTML_DIR = HERE / "results" / "html"
-STRATEGIES = ("cpu", "stencil", "gpu_stencil", "rust_stencil")
-DISPLAY = ("cpu", "stencil", "gpu_stencil", "rust_stencil")
+STRATEGIES = ("cpu", "gpu_stencil", "rust_stencil")
+DISPLAY = ("cpu", "gpu_stencil", "rust_stencil")
 COLORS = {
     "cpu": "tab:blue",
-    "stencil": "tab:orange",
     "gpu_stencil": "tab:green",
     "rust_stencil": "tab:red",
 }
+_CUPY_MIGRATORS: dict[tuple, object] = {}
 _RUST_MIGRATORS: dict[tuple, object] = {}
 MIN_C2ST_REPS = 30
 
@@ -87,36 +86,34 @@ def stencil_migrate_data(
     )
 
 
+def _cupy_migrator(rows: int, cols: int, n_planes: int, kernel: np.ndarray):
+    """Return a cached CuPy RawKernel migrator for this geometry."""
+    from direct_stencil_migration_cupy import CuPyStencilMigrator
+
+    key = (rows, cols, n_planes, kernel.tobytes())
+    migrator = _CUPY_MIGRATORS.get(key)
+    if migrator is None:
+        migrator = CuPyStencilMigrator(rows, cols, n_planes, kernel)
+        _CUPY_MIGRATORS[key] = migrator
+    return migrator
+
+
 def stencil_migrate_data_gpu(
     data: np.ndarray, kernel: np.ndarray, rate: float, seed: int, tick: int
 ) -> dict[str, float]:
-    """Migrate adult planes with the torch GPU stencil and time the transfers."""
-    import direct_stencil_migration_torch as gpu_stencil
-    import torch
-
+    """Migrate adult planes with the CuPy CUDA stencil and time the transfers."""
     rows, cols = data.shape[-2:]
-    planes = data[:, :, v3.NEW_ADULT_AGE :].reshape(-1, rows * cols)
-    device = torch.device("cuda")
+    n_planes = data.shape[0] * data.shape[1] * (data.shape[2] - v3.NEW_ADULT_AGE)
+    planes = data[:, :, v3.NEW_ADULT_AGE :].reshape(n_planes, rows * cols)
+    migrator = _cupy_migrator(rows, cols, n_planes, kernel)
     t0 = time.perf_counter()
-    fields = torch.as_tensor(planes, dtype=torch.float32, device=device)
-    torch.cuda.synchronize()
+    migrator.upload(planes)
     t1 = time.perf_counter()
-    migrated, _ = gpu_stencil.stencil_migrate_planes_torch(
-        fields,
-        rows,
-        cols,
-        kernel,
-        rate,
-        seed,
-        tick,
-        dtype=torch.float32,
-        device=device,
-    )
-    torch.cuda.synchronize()
+    migrator.run(rate, seed, tick)
     t2 = time.perf_counter()
-    migrated_np = migrated.to(device="cpu", dtype=torch.float64).numpy()
+    migrated = migrator.download()
     t3 = time.perf_counter()
-    data[:, :, v3.NEW_ADULT_AGE :] = migrated_np.reshape(
+    data[:, :, v3.NEW_ADULT_AGE :] = migrated.astype(np.float64).reshape(
         data.shape[0], data.shape[1], data.shape[2] - v3.NEW_ADULT_AGE, rows, cols
     )
     return {
@@ -130,19 +127,9 @@ def stencil_migrate_data_gpu(
 def _gpu_warmup(rows: int, cols: int, n_planes: int, kernel: np.ndarray) -> None:
     """Initialize CUDA contexts and geometry caches outside the timing loop."""
     if "gpu_stencil" in STRATEGIES:
-        import direct_stencil_migration_torch as gpu_stencil
-        import torch
-
-        if not torch.cuda.is_available():
-            raise RuntimeError(
-                "gpu_stencil requires CUDA, but torch.cuda.is_available() is false"
-            )
-        device = torch.device("cuda")
-        fields = torch.ones((1, rows * cols), dtype=torch.float32, device=device)
-        gpu_stencil.stencil_migrate_planes_torch(
-            fields, rows, cols, kernel, 0.5, 0, 0, dtype=torch.float32, device=device
-        )
-        torch.cuda.synchronize()
+        migrator = _cupy_migrator(rows, cols, n_planes, kernel)
+        migrator.upload(np.ones((n_planes, rows * cols), dtype=np.float32))
+        migrator.run(0.5, 0, 0)
     if "rust_stencil" in STRATEGIES:
         migrator = _rust_migrator(rows, cols, n_planes, kernel)
         migrator.upload(np.ones((n_planes, rows * cols), dtype=np.float32))

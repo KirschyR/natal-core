@@ -1,8 +1,9 @@
 # 直接 stencil 随机迁移（方案 A）执行计划
 
 > 状态：**方案 A 已选定**（用户决策）；**Stage 1 算子级 NumPy 原型已完成**（逐边 counter RNG）；
-> **NumPy CPU 全模型 demo 已产出**；**PyTorch GPU stencil 已作为第三策略接入 demo**（f32）；
-> **Rust GPU stencil（ctypes cdylib，第四策略）已实现并完成 small/large 验证**；natal 产品化未做。
+> **NumPy CPU 全模型 demo 已产出**；**Python GPU stencil 已改为 CuPy RawKernel**；
+> **Rust GPU stencil（ctypes cdylib）已实现并完成 small/large 验证**；torch 版保留为 reference；
+> 当前 HTML 只展示 `cpu / gpu_stencil(CuPy) / rust_stencil`；natal 产品化未做。
 > 本轮冻结：迁移率 `rate=0.5`；对照目标是 **CPU CSR**；GPU FFT 近似线（M0/M1/M2）暂停。
 > 原型顺序：**NumPy 语义原型 → 独立 GPU 原型（3A，不接产品）→ 全模型小规模 → 最后接入 natal 产品**。
 > 关联：`RandomnessRealization.md` 附录 E（问题分析与 A/B 对比）、`PLAN.md`（chasing 总体计划）、M4 模板压缩设计。
@@ -349,8 +350,8 @@ $$
 - [x] 方案 A 选定（放弃 B）。
 - [x] Stage 1：NumPy 语义原型（Philox + Gamma，完整 kernel 版本）。
 - [~] Stage 2：模板/边界验证 + 内存/时间阶梯（NumPy 算子级已测；全阶梯/Rust 公平计时待补）。
-- [~] Stage 3：GPU stencil 原型（3A，不接产品）：PyTorch f32 与 Rust ctypes cdylib 均已接入；独立 operator 脚本/更细性能阶梯部分完成。
-- [~] Stage 4：全模型小规模差异评估（CPU CSR / NumPy stencil / PyTorch GPU stencil / Rust GPU stencil；small R=50、large R=3 已完成）。
+- [~] Stage 3：GPU stencil 原型（3A，不接产品）：CuPy RawKernel 与 Rust ctypes cdylib 均已接入；torch 版保留 reference；独立 operator 脚本/更细性能阶梯部分完成。
+- [~] Stage 4：全模型小规模差异评估（当前 HTML：CPU CSR / CuPy gpu_stencil / Rust rust_stencil；small R=50、large R=3；CPU NumPy stencil 因耗时不再展示）。
 - [ ] Stage 5（可选，最后）：接入 natal 产品（高风险）。
 
 ### 9.1 本轮产物（2026-11，NumPy CPU）
@@ -444,7 +445,7 @@ $$
 - 公平的编译版比较应使用**同语言**的 CSR 与 stencil（Rust vs Rust，或 CUDA vs CUDA），并分别报告
   per-replicate wall/migration、warmup 和 median/min/max。
 
-## 12. GPU stencil（PyTorch f32，第三策略）
+## 12. GPU stencil（PyTorch f32，第三策略；现由 §17 CuPy 版替换为 gpu_stencil）
 
 ### 12.1 实现
 
@@ -682,9 +683,12 @@ hexagon_spatial_test/chasing_model/scripts/rust_gpu_stencil/
 │   ├── lib.rs          # C ABI：create/upload/run/download/destroy
 │   ├── rng.rs          # SplitMix64、Philox4x32-10 host reference、edge id
 │   ├── plan.rs         # kernel 校验、offset、Z_s、边界
-│   └── kernels.rs      # CUDA 源码、NVRTC 编译、launcher
+│   └── kernels.rs      # NVRTC 编译/launcher；源码见共享 .cu
 └── Cargo.lock
 ```
+
+共享 CUDA 源码：`hexagon_spatial_test/chasing_model/scripts/gpu_stencil_kernels.cu`，
+由 Rust `include_str!` 与 CuPy `RawModule` 共用。
 
 构建产物：`.venv/gpu_stencil_target/release/libgpu_stencil_rs.so`（建议放在被 ignore 的 `.venv` 下）。
 
@@ -819,7 +823,7 @@ export GPU_STENCIL_RS_LIB="$PWD/.venv/gpu_stencil_target/release/libgpu_stencil_
 - GPU 共享，长跑前后看 `nvidia-smi`；Rust `.so` 需与 CUDA 13.0/cudarc 0.19.9 匹配。
 - 不改 natal，避免产品门禁；但新 crate 仍需独立测试，不能把未验证的 `.so` 当作可信结果。
 
-### 14.10 实施结果（2026-11）
+### 14.10 实施结果（2026-11；四策略历史，当前三策略见 §17）
 
 **构建/运行**：Rust cdylib 已按 §14.7 构建；`libgpu_stencil_rs.so` 位于
 `.venv/gpu_stencil_target/release/`。small/large 均在 conda Python 下、与 torch `gpu_stencil` 同进程运行。
@@ -980,3 +984,71 @@ migration 本身的倍数更大（400–500×），compute 分项的倍数约 50
 - 若改进后的 C2ST 在 R≥100 下 AUC 仍显著偏离 0.5，先检查是否有系统性 f32 偏差；若有，再用
   配对差异定位是哪个特征/时间点。
 - 最终“是否可合并”应结合生物学指标（覆盖、前沿、共存/固定概率）预设容差，而不是只看 C2ST。
+
+## 17. CuPy RawKernel 后端（替换 Python `gpu_stencil`）
+
+### 17.1 动机与决策
+
+- 原 `gpu_stencil` 是 PyTorch 张量拼装原型：每 tick 按 offset/batch 构造大量张量、多次
+  `bool(any())` 同步、逐 offset kernel launch，速度远慢于 Rust。
+- 为让“Python 后端”与 Rust 对齐，新增 CuPy RawKernel 版：Python 只做 upload/run/download，
+  实际计算是编译好的 CUDA kernel。
+- 当前 HTML 只展示：
+  - `cpu`：NumPy CPU CSR；
+  - `gpu_stencil`：CuPy RawKernel；
+  - `rust_stencil`：Rust cdylib。
+  CPU NumPy `stencil` 因耗时过长不再展示；代码保留在仓库中。
+- torch 版 `direct_stencil_migration_torch.py` 保留为 reference，但不再被 compare 调用。
+
+### 17.2 实现
+
+- 新增 `scripts/direct_stencil_migration_cupy.py`：`CuPyStencilMigrator`；
+  - `cp.RawModule` 编译两个 kernel；
+  - `upload/run/download/migrate`；
+  - f32、continuous、非 wrap、标量 rate，与 Rust 版一致。
+- CUDA 源码抽到共享文件 `scripts/gpu_stencil_kernels.cu`：
+  - Rust `kernels.rs` 用 `include_str!`；
+  - CuPy 直接读取同一文件；
+  - 两后端使用完全相同的 RNG/Gamma/stencil 源码。
+- `compare_stencil_demo.py`：
+  - `STRATEGIES/DISPLAY = ("cpu","gpu_stencil","rust_stencil")`；
+  - `gpu_stencil` 内部改为 CuPy；
+  - C2ST 面板暂保持原样（评估体系重构见 `RandomnessRealization.md` 附录 F，尚未实施）。
+- 运行环境：独立 Python 3.11 venv `~/.venvs/hex-cupy`，安装
+  `numpy/scipy/matplotlib/cupy-cuda13x`；不需要 torch/natal。
+
+### 17.3 结果（per replicate 实际时间）
+
+**small 15²/k7/avd0.8，100 ticks，R=50**
+
+| 策略 | wall / migration | in / compute / out | 覆盖 | 总量 mean |
+|---|---|---|---|---|
+| cpu | 2.631 / 2.572 s | 0 / 2.572 / 0 | 225/225 | 47211.9 |
+| **gpu_stencil（CuPy）** | **0.066 / 0.0165 s** | **0.00304 / 0.01215 / 0.00131** | 225/225 | 47232.7 |
+| **rust_stencil** | **0.070 / 0.0219 s** | **0.00134 / 0.01927 / 0.00125** | 225/225 | 47237.0 |
+
+**large 31²/k11/avd1.5，100 ticks，R=3**
+
+| 策略 | wall / migration | in / compute / out | 覆盖 | 总量 mean |
+|---|---|---|---|---|
+| cpu | 21.489 / 21.318 s | 0 / 21.318 / 0 | 961/961 | 202263.7 |
+| **gpu_stencil（CuPy）** | **0.195 / 0.039 s** | **0.00707 / 0.02917 / 0.00268** | 961/961 | 201974.4 |
+| **rust_stencil** | **0.210 / 0.055 s** | **0.00361 / 0.04883 / 0.0029** | 961/961 | 201847.9 |
+
+### 17.4 算子级验证
+
+`results/cupy_gpu_stencil_validation.json`：
+
+- small R=100：CuPy vs Rust 平均相对差最大 ~`1.45e-8`；CuPy vs CPU ~`3.4e-8`；方差比≈1。
+- large R=50：CuPy vs Rust ~`5.1e-8`；CuPy vs CPU ~`1.4e-4`；方差比≈1。
+- 同 seed 两次 CuPy 逐位一致；总量守恒；负值 0。
+- 单平面计时：small CuPy/Rust=`0.00036/0.00017 s/rep`；
+  large=`0.00055/0.00051 s/rep`（CuPy 的 Python/ctypes 开销使 small 略慢，large 接近）。
+
+### 17.5 残余
+
+- CuPy 依赖在独立 venv，不在 natal 产品依赖中；运行 demo 需设置 CUDA `LD_LIBRARY_PATH`。
+- 共享 `.cu` 源重构后 Rust/PyTorch/CuPy 语义一致，但仍以算子级矩/协方差和守恒为准。
+- C2ST 当前仍是旧实现；其 R=50 不稳定问题见 `RandomnessRealization.md` 附录 F，评估重构尚未实施。
+- CPU NumPy stencil 不在 HTML 展示；仍保留用于小规模验证。
+- 未接入 natal，未做 chasing S1/S2；未 commit/push。

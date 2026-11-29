@@ -42,20 +42,6 @@
         "final_count_std": 0.0
       }
     },
-    "stencil": {
-      "thr_0.1": {
-        "final_count_mean": 225.0,
-        "final_count_std": 0.0
-      },
-      "thr_0.5": {
-        "final_count_mean": 225.0,
-        "final_count_std": 0.0
-      },
-      "thr_0.9": {
-        "final_count_mean": 225.0,
-        "final_count_std": 0.0
-      }
-    },
     "gpu_stencil": {
       "thr_0.1": {
         "final_count_mean": 225.0,
@@ -91,15 +77,10 @@
       "final_std": 1.794391381352886e-15,
       "mean_over_time": 6.41712766594262
     },
-    "stencil": {
-      "final_mean": 9.899494936611667,
-      "final_std": 1.794391381352886e-15,
-      "mean_over_time": 6.419461172537493
-    },
     "gpu_stencil": {
       "final_mean": 9.899494936611667,
       "final_std": 1.794391381352886e-15,
-      "mean_over_time": 6.425798242441863
+      "mean_over_time": 6.427057038932993
     },
     "rust_stencil": {
       "final_mean": 9.899494936611667,
@@ -109,19 +90,14 @@
   },
   "total": {
     "cpu": {
-      "final_mean": 47211.85063967515,
-      "final_std": 166.40719876406723,
+      "final_mean": 47211.85063967517,
+      "final_std": 166.40719876406803,
       "mean_over_time": 47261.853182543
     },
-    "stencil": {
-      "final_mean": 47270.05510802501,
-      "final_std": 116.82740036678395,
-      "mean_over_time": 47268.50014200665
-    },
     "gpu_stencil": {
-      "final_mean": 47228.39692746904,
-      "final_std": 142.79867162159115,
-      "mean_over_time": 47262.51034530144
+      "final_mean": 47232.73017868752,
+      "final_std": 141.98003246968656,
+      "mean_over_time": 47261.25352216556
     },
     "rust_stencil": {
       "final_mean": 47237.00673799157,
@@ -136,17 +112,11 @@
       1.0,
       1.0
     ],
-    "stencil": [
-      1.0,
-      0.9999999999999989,
-      0.9999999999999669,
-      0.999999999999841
-    ],
     "gpu_stencil": [
-      0.999999999519994,
-      0.9999999999964169,
-      0.9999999999999999,
-      1.0
+      1.0,
+      0.9999999999999768,
+      0.9999999999889766,
+      0.9999999998814016
     ],
     "rust_stencil": [
       0.9999999995199939,
@@ -157,69 +127,52 @@
   },
   "timing": {
     "cpu": {
-      "wall_seconds_per_replicate_mean": 2.7522483522817494,
-      "wall_seconds_per_replicate_median": 2.7495650076307356,
-      "wall_seconds_per_replicate_min": 2.64411458093673,
-      "wall_seconds_per_replicate_max": 2.8833568915724754,
-      "migration_seconds_per_replicate_mean": 2.687300222404301,
-      "migration_seconds_per_replicate_median": 2.6847565891221166,
-      "migration_seconds_per_replicate_min": 2.5786828035488725,
-      "migration_seconds_per_replicate_max": 2.8171117724850774,
+      "wall_seconds_per_replicate_mean": 2.630607407223433,
+      "wall_seconds_per_replicate_median": 2.6471850611269474,
+      "wall_seconds_per_replicate_min": 2.5154303358867764,
+      "wall_seconds_per_replicate_max": 2.689806711860001,
+      "migration_seconds_per_replicate_mean": 2.5718701143004,
+      "migration_seconds_per_replicate_median": 2.5888330382294953,
+      "migration_seconds_per_replicate_min": 2.458979781717062,
+      "migration_seconds_per_replicate_max": 2.6320439158007503,
       "migration_transfer_in_seconds_per_replicate_mean": 0.0,
-      "migration_compute_seconds_per_replicate_mean": 2.687300222404301,
+      "migration_compute_seconds_per_replicate_mean": 2.5718701143004,
       "migration_transfer_out_seconds_per_replicate_mean": 0.0,
-      "migration_fraction_of_wall_mean": 0.9763928369558782,
-      "reps": 50,
-      "ticks": 100,
-      "jobs": 8
-    },
-    "stencil": {
-      "wall_seconds_per_replicate_mean": 42.3790478605777,
-      "wall_seconds_per_replicate_median": 43.15818748436868,
-      "wall_seconds_per_replicate_min": 28.98153105098754,
-      "wall_seconds_per_replicate_max": 53.44212961383164,
-      "migration_seconds_per_replicate_mean": 42.26569278666749,
-      "migration_seconds_per_replicate_median": 43.03109733108431,
-      "migration_seconds_per_replicate_min": 28.907905800268054,
-      "migration_seconds_per_replicate_max": 53.2835132163018,
-      "migration_transfer_in_seconds_per_replicate_mean": 0.0,
-      "migration_compute_seconds_per_replicate_mean": 42.26569278666749,
-      "migration_transfer_out_seconds_per_replicate_mean": 0.0,
-      "migration_fraction_of_wall_mean": 0.9973551331644349,
+      "migration_fraction_of_wall_mean": 0.9776620390996791,
       "reps": 50,
       "ticks": 100,
       "jobs": 8
     },
     "gpu_stencil": {
-      "wall_seconds_per_replicate_mean": 11.336208594944328,
-      "wall_seconds_per_replicate_median": 11.187006434891373,
-      "wall_seconds_per_replicate_min": 10.014642775058746,
-      "wall_seconds_per_replicate_max": 14.15211365558207,
-      "migration_seconds_per_replicate_mean": 11.135894433185458,
-      "migration_seconds_per_replicate_median": 10.98818626627326,
-      "migration_seconds_per_replicate_min": 9.831458591856062,
-      "migration_seconds_per_replicate_max": 13.913646844215691,
-      "migration_transfer_in_seconds_per_replicate_mean": 0.02768294304609299,
-      "migration_compute_seconds_per_replicate_mean": 10.903419425468892,
-      "migration_transfer_out_seconds_per_replicate_mean": 0.20479206467047334,
-      "migration_fraction_of_wall_mean": 0.9823144979574139,
+      "wall_seconds_per_replicate_mean": 0.0660850777477026,
+      "wall_seconds_per_replicate_median": 0.06574982358142734,
+      "wall_seconds_per_replicate_min": 0.06436359137296677,
+      "wall_seconds_per_replicate_max": 0.0765281394124031,
+      "migration_seconds_per_replicate_mean": 0.01650827404111624,
+      "migration_seconds_per_replicate_median": 0.016379505395889282,
+      "migration_seconds_per_replicate_min": 0.01601737830787897,
+      "migration_seconds_per_replicate_max": 0.023194587789475918,
+      "migration_transfer_in_seconds_per_replicate_mean": 0.0030446255207061765,
+      "migration_compute_seconds_per_replicate_mean": 0.01215403527021408,
+      "migration_transfer_out_seconds_per_replicate_mean": 0.00130961325019598,
+      "migration_fraction_of_wall_mean": 0.24963634302266505,
       "reps": 50,
       "ticks": 100,
       "jobs": 1
     },
     "rust_stencil": {
-      "wall_seconds_per_replicate_mean": 0.09112600410357118,
-      "wall_seconds_per_replicate_median": 0.08688615402206779,
-      "wall_seconds_per_replicate_min": 0.08043916709721088,
-      "wall_seconds_per_replicate_max": 0.1429846752434969,
-      "migration_seconds_per_replicate_mean": 0.0267494822666049,
-      "migration_seconds_per_replicate_median": 0.026483784895390272,
-      "migration_seconds_per_replicate_min": 0.024730686098337173,
-      "migration_seconds_per_replicate_max": 0.03070145472884178,
-      "migration_transfer_in_seconds_per_replicate_mean": 0.002565684299916029,
-      "migration_compute_seconds_per_replicate_mean": 0.019792135804891586,
-      "migration_transfer_out_seconds_per_replicate_mean": 0.004391662161797285,
-      "migration_fraction_of_wall_mean": 0.2970494144906737,
+      "wall_seconds_per_replicate_mean": 0.07044590601697565,
+      "wall_seconds_per_replicate_median": 0.07036304427310824,
+      "wall_seconds_per_replicate_min": 0.068806285969913,
+      "wall_seconds_per_replicate_max": 0.07488915044814348,
+      "migration_seconds_per_replicate_mean": 0.021853721756488084,
+      "migration_seconds_per_replicate_median": 0.021809575147926807,
+      "migration_seconds_per_replicate_min": 0.021626572124660015,
+      "migration_seconds_per_replicate_max": 0.02289430797100067,
+      "migration_transfer_in_seconds_per_replicate_mean": 0.0013369937799870967,
+      "migration_compute_seconds_per_replicate_mean": 0.01926650173962116,
+      "migration_transfer_out_seconds_per_replicate_mean": 0.0012502262368798255,
+      "migration_fraction_of_wall_mean": 0.3102514736922281,
       "reps": 50,
       "ticks": 100,
       "jobs": 1
@@ -228,86 +181,58 @@
   "c2st": {
     "methods": [
       "cpu",
-      "stencil",
       "gpu_stencil",
       "rust_stencil"
     ],
     "accuracy": [
       [
         0.5640000000000001,
-        0.584,
-        0.532,
-        0.544
+        0.45400000000000007,
+        0.524
       ],
       [
-        0.584,
-        0.324,
+        0.45400000000000007,
+        0.5720000000000001,
+        0.414
+      ],
+      [
         0.524,
-        0.502
-      ],
-      [
-        0.532,
-        0.524,
-        0.6,
-        0.17800000000000002
-      ],
-      [
-        0.544,
-        0.502,
-        0.17800000000000002,
-        0.584
+        0.414,
+        0.632
       ]
     ],
     "auc": [
       [
         0.5264,
-        0.6136,
-        0.5748000000000001,
-        0.5347999999999999
+        0.43560000000000004,
+        0.5307999999999999
       ],
       [
-        0.6136,
-        0.30720000000000003,
-        0.49700000000000005,
-        0.4828
+        0.43560000000000004,
+        0.6368,
+        0.385
       ],
       [
-        0.5748000000000001,
-        0.49700000000000005,
-        0.608,
-        0.129
-      ],
-      [
-        0.5347999999999999,
-        0.4828,
-        0.129,
+        0.5307999999999999,
+        0.385,
         0.6512
       ]
     ],
     "p": [
       [
         0.23809523809523808,
-        0.047619047619047616,
-        0.38095238095238093,
-        0.3333333333333333
+        0.7619047619047619,
+        0.47619047619047616
       ],
       [
-        0.047619047619047616,
-        1.0,
-        0.3333333333333333,
-        0.38095238095238093
+        0.7619047619047619,
+        0.19047619047619047,
+        0.9523809523809523
       ],
       [
-        0.38095238095238093,
-        0.3333333333333333,
-        0.14285714285714285,
-        1.0
-      ],
-      [
-        0.3333333333333333,
-        0.38095238095238093,
-        1.0,
-        0.19047619047619047
+        0.47619047619047616,
+        0.9523809523809523,
+        0.047619047619047616
       ]
     ]
   },

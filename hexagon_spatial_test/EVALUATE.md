@@ -3057,3 +3057,64 @@ large R=3（31²/k11/avd1.5，100 ticks）：
   尚未实施。
 - CPU NumPy stencil 不再展示，但代码保留；大场 CPU 结果仍是历史数据。
 - 仅 f32/continuous/非 wrap/标量 rate；未接入 natal；未做 chasing S1/S2；未 commit/push。
+
+## §47 — 一致性评估替换为算子矩 + Energy Distance/MMD（主 agent）
+
+### 47.0 范围
+
+- 移除当前 demo 的 C2ST/AUC/accuracy 面板，改为：
+  - 算子级一致性汇总表（CPU CSR vs CuPy vs Rust）；
+  - 整模型 Energy Distance / MMD² 两两矩阵 + 置换 p + self-split；
+  - timing 表新增每个策略整个 batch 的 `total elapsed (s)`。
+- 不改迁移内核/生命周期/natal；旧 C2ST 函数保留在 `compare_strategies_v3.py` 供历史脚本使用，
+  当前 demo 不再调用。
+
+### 47.1 改动清单
+
+- 新增 `scripts/consistency_metrics.py`：
+  - `energy_distance`（标准经验 V-statistic）、`mmd2_rbf`（biased RBF V-statistic）；
+  - `permutation_test`（B=999，右尾 p）、`self_split`（K=20）、`robust_standardize`；
+  - `build_model_features`、`full_model_consistency`、`operator_summary`。
+- 新增 `scripts/operator_consistency.py`：CPU/CuPy/Rust 单 tick 算子级采样，输出
+  `results/operator_consistency.json`。
+- 新增 `tests/test_consistency_metrics.py`：同分布/均值偏移/方差偏移/零距离/特征清洗/self-split/
+  算子 summary，7 passed。
+- 修改 `scripts/compare_stencil_demo.py`：
+  - timing 增加 `total_elapsed_seconds`（整个策略 batch 实际流逝时间）；
+  - 移除 C2ST；
+  - 新增算子表、Energy/MMD 矩阵；R<30 自动跳过整模型检验。
+- 重跑：
+  - `results/stencil_demo/{small,large}/summary.json`；
+  - `results/html/compare_stencil_demo_{small,large}.html`。
+
+### 47.2 自测结果
+
+- small R=50：特征 25→17；Energy/MMD p：
+  - cpu vs gpu_stencil：`0.647 / 0.634`
+  - cpu vs rust_stencil：`0.358 / 0.327`
+  - gpu_stencil vs rust_stencil：`0.943 / 0.929`
+- large R=3：整模型检验跳过（R<30）；HTML 标注。
+- total elapsed（small / large）：
+  - cpu `19.338 / 23.316 s`；
+  - gpu_stencil（CuPy）`3.482 / 0.630 s`；
+  - rust_stencil `3.703 / 0.651 s`。
+- 算子级表读取 `results/operator_consistency.json`；CuPy/Rust 与 CPU 的均值/方差/lag/守恒表
+  已在 HTML 中展示。
+- `pytest` 7 passed；`ruff`/`py_compile` 通过。
+
+### 47.3 请 evaluator 核对
+
+1. Energy/MMD 估计器、置换 p、self-split 的实现是否与附录 F 定义一致；
+2. 特征清洗/标准化是否只剔除近常数/饱和列，是否保留稳定特征；
+3. R<30 门控是否正确（large 跳过）；
+4. 算子级表数值与 `operator_consistency.json` 一致；
+5. `total_elapsed_seconds` 是否为实际 batch 流逝时间，而不是 worker 时间之和；
+6. C2ST 是否已从当前 HTML 移除，旧函数是否仅保留给历史脚本；
+7. `pytest`/`ruff`/`py_compile` 是否通过。
+
+### 47.4 残余
+
+- Energy/MMD 使用 biased V-statistic；p 为右尾置换；R=50 仍属探索性，正式结论建议 R≥100。
+- large R=3 不做多维检验。
+- CPU CSR 仍是 NumPy 镜像，未与 natal Rust CPU CSR 交叉核对。
+- 未改 natal；未 commit/push。

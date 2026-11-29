@@ -3,7 +3,8 @@
 > 状态：**方案 A 已选定**（用户决策）；**Stage 1 算子级 NumPy 原型已完成**（逐边 counter RNG）；
 > **NumPy CPU 全模型 demo 已产出**；**Python GPU stencil 已改为 CuPy RawKernel**；
 > **Rust GPU stencil（ctypes cdylib）已实现并完成 small/large 验证**；torch 版保留为 reference；
-> 当前 HTML 只展示 `cpu / gpu_stencil(CuPy) / rust_stencil`；natal 产品化未做。
+> 当前 HTML 只展示 `cpu / gpu_stencil(CuPy) / rust_stencil`；
+> **一致性评估已从 C2ST 替换为算子级矩 + Energy Distance/MMD**；natal 产品化未做。
 > 本轮冻结：迁移率 `rate=0.5`；对照目标是 **CPU CSR**；GPU FFT 近似线（M0/M1/M2）暂停。
 > 原型顺序：**NumPy 语义原型 → 独立 GPU 原型（3A，不接产品）→ 全模型小规模 → 最后接入 natal 产品**。
 > 关联：`RandomnessRealization.md` 附录 E（问题分析与 A/B 对比）、`PLAN.md`（chasing 总体计划）、M4 模板压缩设计。
@@ -913,7 +914,7 @@ migration 本身的倍数更大（400–500×），compute 分项的倍数约 50
 - `torch` 版保留为 reference；它的慢不代表 GPU 不可用，而是原型实现开销大。
 - 性能比较不是本项目的生物结论；chasing 结论仍以覆盖/前沿/共存/固定概率为准。
 
-## 16. C2ST 改进方案
+## 16. C2ST 改进方案（已实施，见 §18）
 
 ### 16.1 当前 C2ST 的问题
 
@@ -1052,3 +1053,51 @@ migration 本身的倍数更大（400–500×），compute 分项的倍数约 50
 - C2ST 当前仍是旧实现；其 R=50 不稳定问题见 `RandomnessRealization.md` 附录 F，评估重构尚未实施。
 - CPU NumPy stencil 不在 HTML 展示；仍保留用于小规模验证。
 - 未接入 natal，未做 chasing S1/S2；未 commit/push。
+
+## 18. 一致评估替换实施结果（Energy Distance / MMD）
+
+### 18.1 实现
+
+- 新增 `scripts/consistency_metrics.py`：
+  - 算子级 `operator_summary`：per-deme 均值差/3SE、方差比 + bootstrap CI、lag 协方差、
+    总量/守恒/负值；
+  - 整模型：特征清洗、pooled 稳健标准化、Energy Distance（标准经验 V-statistic）、
+    RBF-MMD²（biased V-statistic）、B=999 置换检验、K=20 self-split 阴性对照；
+  - R<30 时整模型多维检验自动跳过。
+- 新增 `scripts/operator_consistency.py`：
+  - 对 small/large 的 CPU CSR、CuPy `gpu_stencil`、Rust `rust_stencil` 做单 tick 算子级采样；
+  - 输出 `results/operator_consistency.json`。
+- 新增合成数据测试 `tests/test_consistency_metrics.py`（7 passed）。
+- 修改 `compare_stencil_demo.py`：
+  - 移除 C2ST/AUC/accuracy 调用与图片；
+  - 新增算子级一致性汇总表；
+  - 新增 Energy Distance / MMD² 两两矩阵（下三角为观测值 + 置换 p，对角线为 self-split 均值）；
+  - timing 表新增 `total elapsed (s)`：每个策略整个 batch 的实际流逝时间（不是多 worker 时间之和）。
+- `compare_strategies_v3.py` 的旧 C2ST 函数保留给历史脚本，但当前 demo 不再调用。
+
+### 18.2 HTML 结果
+
+- small R=50：特征 25 → 保留 17；Energy/MMD 置换 p：
+  - CPU vs CuPy：`0.647 / 0.634`；
+  - CPU vs Rust：`0.358 / 0.327`；
+  - CuPy vs Rust：`0.943 / 0.929`。
+  → 均未检测到显著分布差异；p>0.05 不等于分布完全相同。
+- large R=3：R<30，跳过整模型 Energy/MMD，HTML 明确标注。
+- timing 的 `total elapsed`（small / large）：
+  - cpu `19.338 / 23.316 s`；
+  - CuPy `3.482 / 0.630 s`；
+  - Rust `3.703 / 0.651 s`。
+- 产物：
+  - `results/html/compare_stencil_demo_small.html`（3 策略、算子表、Energy/MMD）；
+  - `results/html/compare_stencil_demo_large.html`（3 策略、算子表、整模型门控）。
+
+### 18.3 验证
+
+- `pytest`：`tests/test_consistency_metrics.py` 7 passed。
+- `ruff` / `py_compile`：通过。
+- 未改迁移内核/natal；未 commit/push。
+- 残余：
+  - Energy 使用 biased V-statistic；MMD² 使用 biased RBF V-statistic；p 为右尾置换。
+  - small R=50 仍属探索性；正式结论建议 R≥100。
+  - large R=3 只展示曲线/算子级，不做多维检验。
+  - CPU CSR 仍是 NumPy 镜像，尚未与 natal Rust CPU CSR 交叉核对。

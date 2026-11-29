@@ -31,12 +31,14 @@ import matplotlib
 
 matplotlib.use("Agg")
 import compare_strategies_v3 as v3  # noqa: E402
+import consistency_metrics as consistency  # noqa: E402
 import direct_stencil_migration as stencil  # noqa: E402
 import numpy as np  # noqa: E402
 
 HERE = Path(__file__).resolve().parent.parent
 RESULTS = HERE / "results" / "stencil_demo"
 HTML_DIR = HERE / "results" / "html"
+OPERATOR_JSON = HERE / "results" / "operator_consistency.json"
 STRATEGIES = ("cpu", "gpu_stencil", "rust_stencil")
 DISPLAY = ("cpu", "gpu_stencil", "rust_stencil")
 COLORS = {
@@ -46,7 +48,6 @@ COLORS = {
 }
 _CUPY_MIGRATORS: dict[tuple, object] = {}
 _RUST_MIGRATORS: dict[tuple, object] = {}
-MIN_C2ST_REPS = 30
 
 CONFIGS = [
     {
@@ -286,21 +287,116 @@ def _replicate_task(args):
     )
 
 
+def _timing_cell(timing: dict, strategy: str, prefix: str) -> str:
+    entry = timing[strategy]
+    return (
+        f"{entry[f'{prefix}_mean']:.3f} "
+        f"({entry[f'{prefix}_min']:.3f}-{entry[f'{prefix}_max']:.3f})"
+    )
+
+
+def _operator_table(operator_data: dict | None) -> str:
+    if not operator_data:
+        return "<p><b>Operator-level consistency:</b> data missing; run <code>operator_consistency.py</code>.</p>"
+    rows = []
+    for method, item in operator_data["comparisons"].items():
+        ratio_ci = item["variance_ratio_median_ci95"]
+        conservation = item["conservation_abs_error"]
+        conservation_text = "n/a" if conservation is None else f"{conservation:.3g}"
+        rows.append(
+            "<tr>"
+            f"<td>{method}</td>"
+            f"<td>{item['mean_outside_3se_fraction']:.3%}</td>"
+            f"<td>{item['mean_abs_rel_median']:.3%} / {item['mean_abs_rel_max']:.3%}</td>"
+            f"<td>{item['variance_ratio_median']:.3f} "
+            f"[{ratio_ci[0]:.3f}, {ratio_ci[1]:.3f}]</td>"
+            f"<td>{item['lag_abs_max']:.3g} / {item['lag_abs_mean']:.3g}</td>"
+            f"<td>{item['total_mean_candidate']:.1f} / {item['total_std_candidate']:.3g}</td>"
+            f"<td>{conservation_text}</td>"
+            f"<td>{item['negative_fraction_candidate']:.3%}</td>"
+            "</tr>"
+        )
+    return f"""
+<h3>Operator-level consistency vs CPU CSR</h3>
+<p>R = {operator_data['config']['reps']}; initial total = {operator_data['initial_total']:.1f}.
+Mean columns are per-deme; "outside 3SE" is the fraction of demes whose mean difference exceeds
+3 standard errors. Variance ratio is candidate/CPU with a bootstrap 95% CI for the median.
+Lag columns summarize the six lag-averaged spatial covariances.</p>
+<table border="1" cellpadding="4" style="margin:auto;border-collapse:collapse">
+<tr><th>candidate</th><th>mean |Δ| &gt; 3SE</th><th>mean rel diff median / max</th>
+<th>variance ratio median [CI]</th><th>lag max / mean |Δ|</th><th>total mean / std</th>
+<th>conservation |Δ|</th><th>negative fraction</th></tr>
+{''.join(rows)}
+</table>
+"""
+
+
+def _distance_matrix_table(
+    methods: tuple[str, ...],
+    pairs: list[dict],
+    self_split: dict,
+    key: str,
+    label: str,
+) -> str:
+    n = len(methods)
+    cells = [["" for _ in range(n)] for _ in range(n)]
+    index = {method: i for i, method in enumerate(methods)}
+    for pair in pairs:
+        i = index[pair["a"]]
+        j = index[pair["b"]]
+        value = pair[key]
+        row, col = max(i, j), min(i, j)
+        cells[row][col] = f"{value['observed']:.4g}<br>(p={value['p']:.3f})"
+    for i, method in enumerate(methods):
+        item = self_split[method][key]
+        cells[i][i] = "—" if item is None else f"self<br>{item['mean']:.4g}"
+    body = []
+    for i, method in enumerate(methods):
+        row = [f"<th>{method}</th>"]
+        for j in range(n):
+            row.append(f"<td>{cells[i][j]}</td>")
+        body.append("<tr>" + "".join(row) + "</tr>")
+    header = "<tr><th></th>" + "".join(f"<th>{method}</th>" for method in methods) + "</tr>"
+    return f"""
+<h4>{label} (lower triangle: observed value / permutation p; diagonal: self-split mean)</h4>
+<table border="1" cellpadding="4" style="margin:auto;border-collapse:collapse">
+{header}
+{''.join(body)}
+</table>
+"""
+
+
+def _full_model_section(full_model: dict, methods: tuple[str, ...]) -> str:
+    if full_model.get("skipped"):
+        return (
+            "<h3>Full-model two-sample consistency</h3>"
+            f"<p><b>Skipped:</b> {full_model.get('reason', 'insufficient samples')}.</p>"
+        )
+    features = full_model["features"]
+    note = (
+        f"<p>R = {full_model['reps']}; kept features = {features['n_kept_features']}"
+        f"/{features['n_input_features']}; RBF bandwidth = {full_model['rbf_sigma']:.3g}."
+        " Energy Distance uses the standard empirical V-statistic; MMD² uses a biased RBF V-statistic."
+        " p-values use 999 label permutations. p &gt; 0.05 means no significant distribution"
+        " difference was detected, not that the distributions are identical.</p>"
+    )
+    return (
+        "<h3>Full-model two-sample consistency</h3>"
+        + note
+        + _distance_matrix_table(methods, full_model["pairs"], full_model["self_split"], "energy", "Energy Distance")
+        + _distance_matrix_table(methods, full_model["pairs"], full_model["self_split"], "mmd", "MMD²")
+    )
+
+
 def _html(
     frames: list[str],
     line_png: Path,
     title: str,
     timing: dict,
-    c2st_png: Path | None,
-    c2st_note: str | None,
+    operator_data: dict | None,
+    full_model: dict,
 ) -> str:
     line_uri = base64.b64encode(line_png.read_bytes()).decode("ascii")
-    def _timing_cell(strategy: str, prefix: str) -> str:
-        entry = timing[strategy]
-        return (
-            f"{entry[f'{prefix}_mean']:.3f} "
-            f"({entry[f'{prefix}_min']:.3f}-{entry[f'{prefix}_max']:.3f})"
-        )
 
     def _breakdown_cell(strategy: str) -> str:
         entry = timing[strategy]
@@ -312,41 +408,34 @@ def _html(
 
     timing_rows = "".join(
         f"<tr><td>{s}</td>"
-        f"<td>{_timing_cell(s, 'wall_seconds_per_replicate')}</td>"
-        f"<td>{_timing_cell(s, 'migration_seconds_per_replicate')}</td>"
-        f"<td>{_breakdown_cell(s)}</td></tr>"
+        f"<td>{_timing_cell(timing, s, 'wall_seconds_per_replicate')}</td>"
+        f"<td>{_timing_cell(timing, s, 'migration_seconds_per_replicate')}</td>"
+        f"<td>{_breakdown_cell(s)}</td>"
+        f"<td>{timing[s].get('total_elapsed_seconds', 0.0):.3f}</td></tr>"
         for s in DISPLAY
         if s in timing
     )
-    c2st_section = ""
-    if c2st_png is not None and c2st_png.exists():
-        c2st_uri = base64.b64encode(c2st_png.read_bytes()).decode("ascii")
-        c2st_section = (
-            "<h3>C2ST: CPU CSR / NumPy stencil / GPU stencils (lower triangle; 0.5 = indistinguishable)</h3>"
-            f'<img src="data:image/png;base64,{c2st_uri}">'
-        )
-    elif c2st_note:
-        c2st_section = f"<p><b>C2ST skipped:</b> {c2st_note}</p>"
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>{title}</title>
 <style>body{{font-family:sans-serif;text-align:center;margin:8px}}img{{max-width:96vw}}#bar{{margin:6px}}input[type=range]{{width:60%}}</style>
 </head><body>
 <h3>{title}</h3>
 <h4>Timing per replicate (mean with min-max over independent replicates).
-Migration is a subset of wall. The breakdown is H2D / GPU-or-CPU compute / D2H;
-CPU strategies have zero transfer. This is a prototype comparison, not natal's
-compiled CSR speed.</h4>
+Migration is a subset of wall. The breakdown is H2D / GPU-or-CPU compute / D2H.
+"total elapsed" is the actual wall time of the whole strategy batch for this config,
+not a sum across workers. This is a prototype comparison, not natal's compiled CSR speed.</h4>
 <table border="1" cellpadding="4" style="margin:auto;border-collapse:collapse">
-<tr><th>strategy</th><th>wall s / replicate</th><th>migration s / replicate</th><th>in / compute / out (s/rep)</th></tr>
+<tr><th>strategy</th><th>wall s / replicate</th><th>migration s / replicate</th><th>in / compute / out (s/rep)</th><th>total elapsed (s)</th></tr>
 {timing_rows}
 </table>
+{_operator_table(operator_data)}
+{_full_model_section(full_model, DISPLAY)}
 <img id="frame" src="data:image/png;base64,{frames[0]}">
 <div id="bar"><button id="play">Play</button>
 <input id="slider" type="range" min="0" max="{len(frames)-1}" value="0">
 <span id="lbl">tick 0</span></div>
 <h3>Selected demes: drive fraction / non-egg population / juvenile fraction (mean +/- 1 SD)</h3>
 <img src="data:image/png;base64,{line_uri}">
-{c2st_section}
 <script>
 const frames=[{','.join(f'"{frame}"' for frame in frames)}];let i=0,timer=null;
 const img=document.getElementById('frame'),sl=document.getElementById('slider'),lbl=document.getElementById('lbl');
@@ -354,28 +443,6 @@ function show(k){{i=k;img.src='data:image/png;base64,'+frames[i];sl.value=i;lbl.
 sl.oninput=()=>show(+sl.value);
 document.getElementById('play').onclick=function(){{if(timer){{clearInterval(timer);timer=null;this.textContent='Play';}}else{{this.textContent='Pause';timer=setInterval(()=>show((i+1)%frames.length),300);}}}};
 </script></body></html>"""
-
-
-def _c2st(
-    per_strategy: dict[str, dict[str, np.ndarray]],
-    cfg: dict,
-    selected: list[tuple[int, int]],
-    out_dir: Path,
-) -> tuple[dict | None, Path | None]:
-    reps = per_strategy["cpu"]["drive"].shape[0]
-    ticks = [max(1, cfg["ticks"] // 4), cfg["ticks"] // 2, 3 * cfg["ticks"] // 4, cfg["ticks"]]
-    if reps < MIN_C2ST_REPS:
-        return None, None
-    feats = v3._feature_matrix(per_strategy, ticks, len(selected))
-    accuracy, auc, pvalue = v3._c2st_matrices(feats, list(DISPLAY))
-    path = out_dir / "c2st.png"
-    v3._plot_c2st(accuracy, auc, list(DISPLAY), path)
-    return {
-        "methods": list(DISPLAY),
-        "accuracy": accuracy.tolist(),
-        "auc": auc.tolist(),
-        "p": pvalue.tolist(),
-    }, path
 
 
 def run_config(cfg: dict, jobs: int = 1) -> dict:
@@ -387,10 +454,17 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
     selected = v3.select_demes(rows, cols)
     per_strategy: dict[str, dict[str, np.ndarray]] = {}
     timing: dict[str, dict] = {}
+    operator_payload = (
+        json.loads(OPERATOR_JSON.read_text(encoding="utf-8")) if OPERATOR_JSON.exists() else None
+    )
+    operator_data = (
+        operator_payload.get("configs", {}).get(cfg["name"]) if operator_payload else None
+    )
     n_planes = v3.Z * v3.S * (v3.A - v3.NEW_ADULT_AGE)
     if "gpu_stencil" in STRATEGIES or "rust_stencil" in STRATEGIES:
         _gpu_warmup(rows, cols, n_planes, kernel)
     for strategy in STRATEGIES:
+        strategy_start = time.perf_counter()
         strategy_jobs = 1 if strategy in {"gpu_stencil", "rust_stencil"} else jobs
         if strategy_jobs > 1:
             with ProcessPoolExecutor(
@@ -436,6 +510,7 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
             "reps": cfg["reps"],
             "ticks": cfg["ticks"],
             "jobs": strategy_jobs,
+            "total_elapsed_seconds": time.perf_counter() - strategy_start,
         }
         per_strategy[strategy] = {
             key: np.stack([r[key] for r in reps])
@@ -466,13 +541,23 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
         for strategy in STRATEGIES
     }
     frames = v3.render_frames(mean_fields, rows, cols, cfg["name"])
-    c2st, c2st_png = _c2st(per_strategy, cfg, selected, out_dir)
-    c2st_note = None
-    if c2st is None:
-        c2st_note = (
-            f"R={cfg['reps']} is below the {MIN_C2ST_REPS}-replicate threshold; "
-            "self-split C2ST at small R is dominated by sampling noise."
+    ticks = [
+        max(1, cfg["ticks"] // 4),
+        cfg["ticks"] // 2,
+        3 * cfg["ticks"] // 4,
+        cfg["ticks"],
+    ]
+    series_arrays = {
+        f"{strategy}_{key}": per_strategy[strategy][key]
+        for strategy in STRATEGIES
+        for key in ("drive", "total", "front")
+    }
+    try:
+        full_model = consistency.full_model_consistency(
+            series_arrays, STRATEGIES, ticks, cfg["ticks"], seed=0
         )
+    except ValueError as exc:
+        full_model = {"skipped": True, "reason": str(exc)}
 
     html = HTML_DIR / f"compare_stencil_demo_{cfg['name']}.html"
     HTML_DIR.mkdir(parents=True, exist_ok=True)
@@ -484,8 +569,8 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
             f"({rows}x{cols}, k{cfg['kernel_size']}, avd={cfg['avd']:g}, "
             f"rate={cfg['migration_rate']:g}, R={cfg['reps']})",
             timing,
-            c2st_png,
-            c2st_note,
+            operator_data,
+            full_model,
         ),
         encoding="utf-8",
     )
@@ -521,8 +606,8 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
             for strategy in STRATEGIES
         },
         "timing": timing,
-        "c2st": c2st,
-        "c2st_note": c2st_note,
+        "operator_consistency": operator_data,
+        "full_model_consistency": full_model,
         "html": html.name,
         "line_plot": line_png.name,
     }

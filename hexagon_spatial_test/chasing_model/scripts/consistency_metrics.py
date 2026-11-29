@@ -184,7 +184,7 @@ def full_model_consistency(
     if any(value < min_reps for value in reps.values()):
         return {
             "skipped": True,
-            "reason": f"R < {min_reps} for at least one method",
+            "reason": f"至少一个策略的 R 小于 {min_reps}",
             "reps": reps,
         }
     raw_features = build_model_features(series, methods, ticks, total_ticks)

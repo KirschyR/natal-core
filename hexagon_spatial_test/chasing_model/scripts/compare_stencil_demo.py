@@ -33,6 +33,7 @@ matplotlib.use("Agg")
 import compare_strategies_v3 as v3  # noqa: E402
 import consistency_metrics as consistency  # noqa: E402
 import direct_stencil_migration as stencil  # noqa: E402
+import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
 HERE = Path(__file__).resolve().parent.parent
@@ -297,7 +298,10 @@ def _timing_cell(timing: dict, strategy: str, prefix: str) -> str:
 
 def _operator_table(operator_data: dict | None) -> str:
     if not operator_data:
-        return "<p><b>Operator-level consistency:</b> data missing; run <code>operator_consistency.py</code>.</p>"
+        return (
+            "<p><b>算子级一致性：</b>缺少数据，请先运行 "
+            "<code>operator_consistency.py</code>。</p>"
+        )
     rows = []
     for method, item in operator_data["comparisons"].items():
         ratio_ci = item["variance_ratio_median_ci95"]
@@ -317,75 +321,126 @@ def _operator_table(operator_data: dict | None) -> str:
             "</tr>"
         )
     return f"""
-<h3>Operator-level consistency vs CPU CSR</h3>
-<p>R = {operator_data['config']['reps']}; initial total = {operator_data['initial_total']:.1f}.
-Mean columns are per-deme; "outside 3SE" is the fraction of demes whose mean difference exceeds
-3 standard errors. Variance ratio is candidate/CPU with a bootstrap 95% CI for the median.
-Lag columns summarize the six lag-averaged spatial covariances.</p>
+<h3>算子级一致性（候选后端 vs CPU CSR）</h3>
+<p>R = {operator_data['config']['reps']}；初始总量 = {operator_data['initial_total']:.1f}。
+“均值 |Δ|&gt;3SE 比例”是 per-deme 均值差超过 3 个标准误的 deme 比例；“方差比”为候选/CPU，
+附中位数的 bootstrap 95% 置信区间；lag 列汇总 6 个平移的平均空间协方差差异。</p>
 <table border="1" cellpadding="4" style="margin:auto;border-collapse:collapse">
-<tr><th>candidate</th><th>mean |Δ| &gt; 3SE</th><th>mean rel diff median / max</th>
-<th>variance ratio median [CI]</th><th>lag max / mean |Δ|</th><th>total mean / std</th>
-<th>conservation |Δ|</th><th>negative fraction</th></tr>
+<tr><th>候选后端</th><th>均值 |Δ|&gt;3SE 比例</th><th>均值相对差 中位/最大</th>
+<th>方差比 中位 [95% CI]</th><th>lag 最大/平均 |Δ|</th><th>总量 均值/std</th>
+<th>守恒 |Δ|</th><th>负值比例</th></tr>
 {''.join(rows)}
 </table>
 """
 
 
-def _distance_matrix_table(
+def _plot_consistency_heatmap(
     methods: tuple[str, ...],
     pairs: list[dict],
     self_split: dict,
     key: str,
-    label: str,
-) -> str:
+    title: str,
+    out: Path,
+) -> None:
     n = len(methods)
-    cells = [["" for _ in range(n)] for _ in range(n)]
     index = {method: i for i, method in enumerate(methods)}
+    data = np.full((n, n), np.nan, dtype=np.float64)
+    annotations = [["" for _ in range(n)] for _ in range(n)]
     for pair in pairs:
         i = index[pair["a"]]
         j = index[pair["b"]]
-        value = pair[key]
         row, col = max(i, j), min(i, j)
-        cells[row][col] = f"{value['observed']:.4g}<br>(p={value['p']:.3f})"
+        value = pair[key]
+        data[row, col] = value["observed"]
+        annotations[row][col] = f"{value['observed']:.3g}\n(p={value['p']:.3f})"
     for i, method in enumerate(methods):
         item = self_split[method][key]
-        cells[i][i] = "—" if item is None else f"self<br>{item['mean']:.4g}"
-    body = []
-    for i, method in enumerate(methods):
-        row = [f"<th>{method}</th>"]
-        for j in range(n):
-            row.append(f"<td>{cells[i][j]}</td>")
-        body.append("<tr>" + "".join(row) + "</tr>")
-    header = "<tr><th></th>" + "".join(f"<th>{method}</th>" for method in methods) + "</tr>"
-    return f"""
-<h4>{label} (lower triangle: observed value / permutation p; diagonal: self-split mean)</h4>
-<table border="1" cellpadding="4" style="margin:auto;border-collapse:collapse">
-{header}
-{''.join(body)}
-</table>
-"""
+        if item is not None:
+            data[i, i] = item["mean"]
+            annotations[i][i] = f"self\n{item['mean']:.3g}"
+    mask = np.triu(np.ones((n, n), dtype=bool), k=1)
+    visible = np.ma.masked_where(mask, data)
+    finite = data[np.isfinite(data)]
+    vmax = float(finite.max()) if finite.size else 1.0
+    if vmax <= 0.0:
+        vmax = 1.0
+    fig, ax = plt.subplots(figsize=(5.4, 4.8))
+    image = ax.imshow(visible, cmap="viridis", vmin=0.0, vmax=vmax)
+    ax.set_xticks(range(n))
+    ax.set_xticklabels(methods, rotation=45, ha="right", rotation_mode="anchor")
+    ax.set_yticks(range(n))
+    ax.set_yticklabels(methods)
+    for i in range(n):
+        for j in range(i + 1):
+            if not np.isfinite(data[i, j]):
+                continue
+            rgba = image.cmap(image.norm(data[i, j]))
+            luminance = 0.299 * rgba[0] + 0.587 * rgba[1] + 0.114 * rgba[2]
+            ax.text(
+                j,
+                i,
+                annotations[i][j],
+                ha="center",
+                va="center",
+                fontsize=8.2,
+                color=("black" if luminance > 0.55 else "white"),
+            )
+    fig.colorbar(image, ax=ax, label="distance (larger = more different)")
+    ax.set_title(title)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    plt.close(fig)
 
 
-def _full_model_section(full_model: dict, methods: tuple[str, ...]) -> str:
+def _image_uri(path: Path) -> str:
+    return base64.b64encode(path.read_bytes()).decode("ascii")
+
+
+def _full_model_section(
+    full_model: dict,
+    methods: tuple[str, ...],
+    energy_png: Path | None,
+    mmd_png: Path | None,
+) -> str:
     if full_model.get("skipped"):
         return (
-            "<h3>Full-model two-sample consistency</h3>"
-            f"<p><b>Skipped:</b> {full_model.get('reason', 'insufficient samples')}.</p>"
+            "<h3>整模型两样本一致性</h3>"
+            f"<p><b>已跳过：</b>{full_model.get('reason', '样本量不足')}。"
+            "本配置只展示算子级结果与曲线/总量，不对多维分布做置换检验。</p>"
         )
     features = full_model["features"]
-    note = (
-        f"<p>R = {full_model['reps']}; kept features = {features['n_kept_features']}"
-        f"/{features['n_input_features']}; RBF bandwidth = {full_model['rbf_sigma']:.3g}."
-        " Energy Distance uses the standard empirical V-statistic; MMD² uses a biased RBF V-statistic."
-        " p-values use 999 label permutations. p &gt; 0.05 means no significant distribution"
-        " difference was detected, not that the distributions are identical.</p>"
-    )
-    return (
-        "<h3>Full-model two-sample consistency</h3>"
-        + note
-        + _distance_matrix_table(methods, full_model["pairs"], full_model["self_split"], "energy", "Energy Distance")
-        + _distance_matrix_table(methods, full_model["pairs"], full_model["self_split"], "mmd", "MMD²")
-    )
+    parts = [
+        "<h3>整模型两样本一致性</h3>",
+        (
+            f"<p>R = {full_model['reps']}；保留特征 {features['n_kept_features']}"
+            f"/{features['n_input_features']}（剔除近常数/饱和列）；"
+            f"RBF 带宽 = {full_model['rbf_sigma']:.3g}；置换次数 999，"
+            "self-split 20 次。Energy Distance 使用标准经验 V 统计量，"
+            "MMD² 使用 biased RBF V 统计量。</p>"
+        ),
+        (
+            "<p><b>怎么看：</b>两张热图都是下三角矩阵。下三角单元格是两策略的观测距离，"
+            "括号内是置换 p 值；对角线是同一策略随机对半的 self-split 基线。"
+            "颜色越深/数值越大，两组样本分布越远。p &gt; 0.05 表示“未检测到显著分布差异”，"
+            "不等于分布完全相同；若观测距离与对角线基线接近，也更支持一致。</p>"
+        ),
+        (
+            "<p><b>说明了什么：</b>Energy Distance 对均值、方差、协方差差异都敏感；"
+            "MMD² 用 RBF 核刻画整体分布差异。两者应与算子级矩/lag 协方差、"
+            "覆盖/前沿曲线一起判读，不能只看单个 p 值。</p>"
+        ),
+    ]
+    if energy_png is not None and energy_png.exists():
+        parts.append(
+            "<h4>Energy Distance（下三角：观测值/p；对角线：self-split）</h4>"
+            f'<img src="data:image/png;base64,{_image_uri(energy_png)}">'
+        )
+    if mmd_png is not None and mmd_png.exists():
+        parts.append(
+            "<h4>MMD²（下三角：观测值/p；对角线：self-split）</h4>"
+            f'<img src="data:image/png;base64,{_image_uri(mmd_png)}">'
+        )
+    return "".join(parts)
 
 
 def _html(
@@ -395,8 +450,17 @@ def _html(
     timing: dict,
     operator_data: dict | None,
     full_model: dict,
+    energy_png: Path | None,
+    mmd_png: Path | None,
 ) -> str:
     line_uri = base64.b64encode(line_png.read_bytes()).decode("ascii")
+
+    def _timing_cell(strategy: str, prefix: str) -> str:
+        entry = timing[strategy]
+        return (
+            f"{entry[f'{prefix}_mean']:.3f} "
+            f"({entry[f'{prefix}_min']:.3f}-{entry[f'{prefix}_max']:.3f})"
+        )
 
     def _breakdown_cell(strategy: str) -> str:
         entry = timing[strategy]
@@ -408,40 +472,39 @@ def _html(
 
     timing_rows = "".join(
         f"<tr><td>{s}</td>"
-        f"<td>{_timing_cell(timing, s, 'wall_seconds_per_replicate')}</td>"
-        f"<td>{_timing_cell(timing, s, 'migration_seconds_per_replicate')}</td>"
+        f"<td>{_timing_cell(s, 'wall_seconds_per_replicate')}</td>"
+        f"<td>{_timing_cell(s, 'migration_seconds_per_replicate')}</td>"
         f"<td>{_breakdown_cell(s)}</td>"
         f"<td>{timing[s].get('total_elapsed_seconds', 0.0):.3f}</td></tr>"
         for s in DISPLAY
         if s in timing
     )
     return f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>{title}</title>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>{title}</title>
 <style>body{{font-family:sans-serif;text-align:center;margin:8px}}img{{max-width:96vw}}#bar{{margin:6px}}input[type=range]{{width:60%}}</style>
 </head><body>
 <h3>{title}</h3>
-<h4>Timing per replicate (mean with min-max over independent replicates).
-Migration is a subset of wall. The breakdown is H2D / GPU-or-CPU compute / D2H.
-"total elapsed" is the actual wall time of the whole strategy batch for this config,
-not a sum across workers. This is a prototype comparison, not natal's compiled CSR speed.</h4>
+<h4>每个策略的实际耗时（每个 replicate 为均值与 min-max；migration 是 wall 的子集；
+in/compute/out 为 H2D/计算/D2H；total elapsed 是整个策略 batch 的实际墙钟时间，
+不是多个 worker 时间之和）。这是原型对照，不代表 natal 编译版 CSR 的绝对性能。</h4>
 <table border="1" cellpadding="4" style="margin:auto;border-collapse:collapse">
-<tr><th>strategy</th><th>wall s / replicate</th><th>migration s / replicate</th><th>in / compute / out (s/rep)</th><th>total elapsed (s)</th></tr>
+<tr><th>策略</th><th>wall 秒/replicate</th><th>migration 秒/replicate</th><th>in / compute / out（秒/replicate）</th><th>总实际耗时（秒）</th></tr>
 {timing_rows}
 </table>
 {_operator_table(operator_data)}
-{_full_model_section(full_model, DISPLAY)}
-<img id="frame" src="data:image/png;base64,{frames[0]}">
-<div id="bar"><button id="play">Play</button>
+{_full_model_section(full_model, DISPLAY, energy_png, mmd_png)}
+<div id="bar"><button id="play">播放</button>
 <input id="slider" type="range" min="0" max="{len(frames)-1}" value="0">
 <span id="lbl">tick 0</span></div>
-<h3>Selected demes: drive fraction / non-egg population / juvenile fraction (mean +/- 1 SD)</h3>
+<img id="frame" src="data:image/png;base64,{frames[0]}">
+<h3>选定 deme：drive 频率 / 非卵种群量 / 幼期比例（mean ± 1 SD）</h3>
 <img src="data:image/png;base64,{line_uri}">
 <script>
 const frames=[{','.join(f'"{frame}"' for frame in frames)}];let i=0,timer=null;
 const img=document.getElementById('frame'),sl=document.getElementById('slider'),lbl=document.getElementById('lbl');
 function show(k){{i=k;img.src='data:image/png;base64,'+frames[i];sl.value=i;lbl.textContent='tick '+i;}}
 sl.oninput=()=>show(+sl.value);
-document.getElementById('play').onclick=function(){{if(timer){{clearInterval(timer);timer=null;this.textContent='Play';}}else{{this.textContent='Pause';timer=setInterval(()=>show((i+1)%frames.length),300);}}}};
+document.getElementById('play').onclick=function(){{if(timer){{clearInterval(timer);timer=null;this.textContent='播放';}}else{{this.textContent='暂停';timer=setInterval(()=>show((i+1)%frames.length),300);}}}};
 </script></body></html>"""
 
 
@@ -558,6 +621,27 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
         )
     except ValueError as exc:
         full_model = {"skipped": True, "reason": str(exc)}
+    energy_png: Path | None = None
+    mmd_png: Path | None = None
+    if not full_model.get("skipped"):
+        energy_png = out_dir / "energy_distance_heatmap.png"
+        mmd_png = out_dir / "mmd2_heatmap.png"
+        _plot_consistency_heatmap(
+            DISPLAY,
+            full_model["pairs"],
+            full_model["self_split"],
+            "energy",
+            "Energy Distance",
+            energy_png,
+        )
+        _plot_consistency_heatmap(
+            DISPLAY,
+            full_model["pairs"],
+            full_model["self_split"],
+            "mmd",
+            "MMD^2",
+            mmd_png,
+        )
 
     html = HTML_DIR / f"compare_stencil_demo_{cfg['name']}.html"
     HTML_DIR.mkdir(parents=True, exist_ok=True)
@@ -565,12 +649,14 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
         _html(
             frames,
             line_png,
-            f"stencil demo (CPU/GPU): {cfg['name']} "
+            f"直接 stencil 随机迁移 demo（CPU/GPU）：{cfg['name']} "
             f"({rows}x{cols}, k{cfg['kernel_size']}, avd={cfg['avd']:g}, "
             f"rate={cfg['migration_rate']:g}, R={cfg['reps']})",
             timing,
             operator_data,
             full_model,
+            energy_png,
+            mmd_png,
         ),
         encoding="utf-8",
     )
@@ -608,6 +694,10 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
         "timing": timing,
         "operator_consistency": operator_data,
         "full_model_consistency": full_model,
+        "consistency_heatmaps": {
+            "energy": energy_png.name if energy_png else None,
+            "mmd": mmd_png.name if mmd_png else None,
+        },
         "html": html.name,
         "line_plot": line_png.name,
     }

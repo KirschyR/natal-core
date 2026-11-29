@@ -1071,7 +1071,9 @@ migration 本身的倍数更大（400–500×），compute 分项的倍数约 50
 - 修改 `compare_stencil_demo.py`：
   - 移除 C2ST/AUC/accuracy 调用与图片；
   - 新增算子级一致性汇总表；
-  - 新增 Energy Distance / MMD² 两两矩阵（下三角为观测值 + 置换 p，对角线为 self-split 均值）；
+  - 新增 Energy Distance / MMD² 下三角热图（下三角为观测值 + 置换 p，对角线为 self-split 均值；
+    颜色越深/数值越大表示分布越远）；
+  - HTML 文案改为中文，并为两个指标写明“怎么看/说明了什么”；
   - timing 表新增 `total elapsed (s)`：每个策略整个 batch 的实际流逝时间（不是多 worker 时间之和）。
 - `compare_strategies_v3.py` 的旧 C2ST 函数保留给历史脚本，但当前 demo 不再调用。
 
@@ -1088,8 +1090,9 @@ migration 本身的倍数更大（400–500×），compute 分项的倍数约 50
   - CuPy `3.482 / 0.630 s`；
   - Rust `3.703 / 0.651 s`。
 - 产物：
-  - `results/html/compare_stencil_demo_small.html`（3 策略、算子表、Energy/MMD）；
-  - `results/html/compare_stencil_demo_large.html`（3 策略、算子表、整模型门控）。
+  - `results/html/compare_stencil_demo_small.html`（中文；3 策略、算子表、Energy/MMD 下三角热图）；
+  - `results/html/compare_stencil_demo_large.html`（中文；3 策略、算子表、整模型门控）；
+  - `results/stencil_demo/small/{energy_distance_heatmap.png,mmd2_heatmap.png}`。
 
 ### 18.3 验证
 

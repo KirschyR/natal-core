@@ -3082,7 +3082,9 @@ large R=3（31²/k11/avd1.5，100 ticks）：
 - 修改 `scripts/compare_stencil_demo.py`：
   - timing 增加 `total_elapsed_seconds`（整个策略 batch 实际流逝时间）；
   - 移除 C2ST；
-  - 新增算子表、Energy/MMD 矩阵；R<30 自动跳过整模型检验。
+  - 新增算子表、Energy/MMD 下三角热图（中文说明“怎么看/说明了什么”）；
+  - R<30 自动跳过整模型检验；
+  - HTML 文案改为中文。
 - 重跑：
   - `results/stencil_demo/{small,large}/summary.json`；
   - `results/html/compare_stencil_demo_{small,large}.html`。
@@ -3094,6 +3096,8 @@ large R=3（31²/k11/avd1.5，100 ticks）：
   - cpu vs rust_stencil：`0.358 / 0.327`
   - gpu_stencil vs rust_stencil：`0.943 / 0.929`
 - large R=3：整模型检验跳过（R<30）；HTML 标注。
+- 产物含 `results/stencil_demo/small/{energy_distance_heatmap.png,mmd2_heatmap.png}`；
+  large 无热图，显示中文跳过说明。
 - total elapsed（small / large）：
   - cpu `19.338 / 23.316 s`；
   - gpu_stencil（CuPy）`3.482 / 0.630 s`；

@@ -871,3 +871,224 @@ $X_{s,d}$ 依赖该源**整行**的 $S_s$。这带来两个实现问题：
 2. **内存/时间阶梯**：在 $n$ 与 $\kappa$ 的若干组合下测 CSR、直接 stencil、FFT 的显存与每 tick 时间。
 3. **可复现性**：固定种子，确认方案 A 的两次运行逐位一致（固定求和顺序）。
 4. 若产品化，属高风险：走根 `EVALUATE.md`、全量门禁、独立复核。
+
+---
+
+## 附录 F：一致性评估体系重构计划（Energy Distance / MMD 替代 C2ST）
+
+> **状态：计划，尚未实施。** 本附录只记录评估体系的重构方案；不改 `cpu`、`stencil`、
+> `gpu_stencil`、`rust_stencil` 的迁移算法与生命周期逻辑，也不改 natal。
+
+### F.0 决策与原则
+
+- **正式舍弃依赖分类器训练的 C2ST**（accuracy/AUC 矩阵、self-split 对角线、置换 p 值）。
+  当前 C2ST 在 R=50、约 45 维特征、近常数/饱和特征和弱正则下不稳定，已出现 self-split
+  AUC=0.31、GPU vs Rust AUC=0.13 等与算子级矩结果矛盾的值。
+- 改为**通用独立两样本（two-sample）框架**：不同后端使用不同迁移 RNG 流（CPU CSR 顺序 RNG
+  vs stencil Philox counter RNG），不依赖共享 seed 的配对样本假设。
+- 评估分两层：
+  1. **算子级**：per-deme 一阶/二阶矩、空间 lag 协方差、守恒/负值；
+  2. **整模型**：多 tick 轨迹的 **Energy Distance** 与 **MMD²**，配合置换检验和 self-split 阴性对照。
+- **不改模型内核**：只重构统计评估与 HTML 展示。
+- 判读原则：置换 `p > 0.05` 只表示“未检测到显著分布差异”，不等于分布完全相同；必须同时
+  报告效应量和算子级矩结果。
+
+### F.1 模块 A：算子级一阶/二阶矩与空间滞后协方差
+
+复用/对齐 `scripts/direct_stencil_operator.py` 的口径；对每个候选后端 B 与 `cpu`（golden A）
+比较。每个后端独立跑 R 次单 tick 迁移，初始场、核、rate 相同。
+
+1. **Per-deme 均值一致性**
+   - `Δμ_d = mean_B[d] - mean_A[d]`；
+   - `SE_d = sqrt(s_A[d]^2/R + s_B[d]^2/R)`；
+   - 报告：`|Δμ_d| / max(|mean_A[d]|, eps)` 的中位/最大值；
+   - 报告：`|Δμ_d| > 3·SE_d` 的 deme 比例；
+   - 同时报告 `SE_d` 与中位/最大 `|Δμ_d|`，避免只看相对差。
+
+2. **Per-deme 方差比**
+   - `r_d = s_B[d]^2 / s_A[d]^2`（`ddof=1`）；
+   - 报告中位数、p05、p95；
+   - 对每个方法独立 bootstrap 重采样 R 次 replicate，计算 `r_d` 的 bootstrap CI；
+   - 附理论 MC 抽样误差参考：`sqrt(2/(R-1))`。
+
+3. **空间 lag 平均协方差**
+   - lags：`(0,0),(0,1),(1,0),(1,1),(0,2),(2,0)`；
+   - 对每个 lag，按重复样本和所有有效平移对平均；
+   - 报告 A、B、差值 `diff = cov_B - cov_A`、bootstrap SE 和 `diff/SE`；
+   - 汇总：最大绝对差、平均绝对差、平均 `|diff|/SE`。
+
+4. **物理不变量**
+   - 每次 replicate 的总量 mean/std；
+   - 守恒误差：`|Σ Y - Σ N|`（最大/中位）；
+   - 负值比例；
+   - 有限值检查（NaN/Inf 直接失败）。
+
+**产物**：每个配置一个 JSON，包含 A/B 的 R、均值差、方差比、lag 协方差、守恒/负值；
+HTML 中渲染为“算子级一致性汇总表”，按后端逐行展示。
+
+### F.2 模块 B：整模型 Energy Distance 与 MMD²
+
+输入为 `compare_stencil_demo.py` 生成的 `results/stencil_demo/<config>/series.npz`；
+每个策略有 R 条多 tick 轨迹。
+
+#### F.2.1 特征清洗与稳健标准化
+
+1. **候选特征**（以现有 `series.npz` 为准）：
+   - 关键时间点 `T/4, T/2, 3T/4, T` 的 selected deme drive；
+   - 同一时间点的总种群量 `total`；
+   - 同一时间点的 `front` 半径；
+   - `T50`（首次 drive 均值 ≥0.5 的 tick）。
+2. **剔除**：
+   - 零方差/近零方差特征（`sd < σ_min` 或 IQR=0）；
+   - 后期恒定饱和的 coverage 列（例如所有 replicate 全部等于网格 deme 数时）；
+   - 与其它特征线性重复的列（可选，按相关性阈值去重）。
+3. **稳健标准化**：
+   - pooled 均值 `μ_pool`；
+   - pooled 标准差 `σ_pool`，下限 `σ_min`（建议 `max(1e-8, 1e-6·max(|μ_pool|,1))`）；
+   - `z = (x - μ_pool) / max(σ_pool, σ_min)`。
+   - 目的：防止近常数特征把浮点噪声放大成“可分信号”。
+
+#### F.2.2 两样本距离
+
+对每对策略 A、B（样本矩阵 `X_A ∈ R^{R_A×q}`、`X_B ∈ R^{R_B×q}`）：
+
+**Energy Distance**
+
+```text
+E(P_A, P_B) = 2·E||X_A - X_B||_2
+              - E||X_A - X_A'||_2
+              - E||X_B - X_B'||_2
+```
+
+经验估计：使用全部 A×B 跨样本距离、A 内样本对、B 内样本对；明确采用 biased（含对角）
+或 unbiased（去对角）版本，并在报告中注明；对同一实现保持一致。
+
+**MMD²（RBF 核）**
+
+```text
+k(x,y) = exp(-||x-y||² / (2σ²))
+MMD² = E[k(X_A,X_A')] + E[k(X_B,X_B')] - 2·E[k(X_A,X_B)]
+```
+
+- 带宽 `σ` 用 pooled 样本的**中位数两两距离** heuristic（可乘 1.0，必要时做敏感性检查）；
+- 同样明确 biased/unbiased 版本；
+- 报告观测 `MMD²`（可能略为负，unbiased 时按实现保留/截断并注明）。
+
+#### F.2.3 置换检验
+
+- 对每对策略池化 A∪B，随机打乱标签 B=999 次；
+- 每次重算同一距离统计量 `D^(b)`；
+- 右尾 p 值：
+
+```text
+p = (1 + Σ_b I(D^(b) ≥ D_obs)) / (B + 1)
+```
+
+- 同时报告 `D_obs`（效应量）和 `p`；不要只报 p。
+- 配对/非配对：统一按独立两样本处理；不假设 CPU CSR 与 stencil 共享 seed。
+
+#### F.2.4 Self-split 阴性对照
+
+- 对每个策略内部，随机对半切分 K=20 次；
+- 每次计算两半之间的 Energy Distance / MMD²；
+- 报告均值、p05、p95；
+- 用作“同方法内部”的基线：若跨方法距离与 self-split 基线相近，说明差异不显著；
+  若明显更大，再结合 p 值判断。
+- 小样本时 half 可能很小；R<30 时只报曲线/算子级，不做多维置换（见 F.2.5）。
+
+#### F.2.5 小样本门控
+
+- 当 `R < 30`（例如 large R=3）：
+  - 跳过多维 Energy/MMD 置换检验；
+  - 在 HTML 和 JSON 中明确标注“样本量不足”；
+  - 仅汇报曲线均值/SD、覆盖/前沿/总量和算子级结果。
+- 当 `R >= 30` 但 `R < 100`：结果标注为探索性；建议最终结论使用 R≥100。
+
+### F.3 HTML 报告修改
+
+替换当前 C2ST 面板：
+
+1. **移除**：
+   - `_c2st_matrices` / `_plot_c2st` 在 `compare_stencil_demo.py` 中的调用；
+   - AUC/accuracy 矩阵和 self-split 对角线；
+   - HTML 中的 C2ST 图片和说明。
+2. **新增**：
+   - **算子级一致性汇总表**：每个候选后端 vs cpu 的
+     - 均值差异常比例（`|Δμ|>3SE`）；
+     - 均值相对差中位/最大；
+     - 方差比中位/p05/p95；
+     - lag 协方差最大/平均绝对差；
+     - 总量 mean/std、守恒误差、负值比例。
+   - **整模型两两对比矩阵**：
+     - Energy Distance 观测值 + 置换 p；
+     - MMD² 观测值 + 置换 p；
+     - self-split 均值/p05/p95（可放在矩阵单元格或脚注表）。
+   - **方法学说明**：独立两样本、B=999、p>0.05 的解释边界、R<30 门控。
+3. **保留**：四策略热图、时间滑块、selected deme 曲线、timing 表；迁移 backend 代码不变。
+
+### F.4 代码结构建议
+
+- 新增 `scripts/consistency_metrics.py`：
+  - `energy_distance(A, B, unbiased=...)`；
+  - `mmd2_rbf(A, B, bandwidth=...)`；
+  - `permutation_test(A, B, statistic, B=999, seed=...)`；
+  - `self_split_baseline(X, statistic, K=20, seed=...)`；
+  - `robust_standardize(features, sigma_min=...)`；
+  - `build_model_features(series, ticks, selected)`；
+  - `operator_summary(samples_A, samples_B, rows, cols, lags)`。
+- 新增/扩展算子级 runner：
+  - 复用 `direct_stencil_operator.py` 的 field/RNG/指标口径；
+  - 支持 `cpu`、`stencil`、`gpu_stencil`、`rust_stencil` 的算子级采样；
+  - 输出 `results/operator_consistency_<config>.json`。
+- `compare_stencil_demo.py`：
+  - 移除 C2ST 调用；
+  - 读取算子级 JSON（若存在）和 `series.npz`，生成新的 HTML 表/矩阵。
+- `compare_strategies_v3.py`：
+  - 先审计调用者（`compare_rate05.py` 等）是否依赖 C2ST 结果；
+  - 若只服务于旧 demo，可保留旧 C2ST 函数但不再由新 demo 调用；若确认无调用者，再删除，
+    避免破坏历史归档脚本。
+- 不新增 compare 脚本；HTML 仍由 `compare_stencil_demo.py` 生成。
+
+### F.5 单元测试与验证
+
+**合成数据测试**（新增 `tests` 或脚本内 `--self-test`）：
+
+1. 同分布：从同一 Gaussian/均匀分布独立采样 A、B；Energy/MMD 的置换 p 应大致均匀，
+   不应系统性偏小；self-split 距离应接近跨方法距离。
+2. 均值偏移：B 加常数偏移；在足够样本下应稳定检出（p 小、效应量大）。
+3. 方差偏移：B 乘方差因子；应能检出。
+4. 恒等/零距离：A=B 时距离为 0（或浮点噪声），p 接近 1。
+5. 特征清洗：常数/近常数特征被剔除；`σ_min` 不被近常数特征放大。
+6. 置换 p 范围：`[1/(B+1), 1]`；B=999 时最小 p≈0.001。
+7. 小样本门控：R<30 时不执行多维置换。
+
+**真实数据验证**：
+
+- 先用现有 `results/stencil_demo/small/series.npz`（R=50）生成新 HTML，检查表格/矩阵/格式化；
+- large R=3 应显示“跳过多维检验”；
+- 若需要正式结论，重跑 small R≥100；large 只在 R≥30 时做多维检验；
+- 算子级 runner 需覆盖四个后端；若 GPU/Rust 算子级数据缺失，先补采，不直接复用整模型数据。
+- 静态检查：`ruff`、`py_compile`；改 HTML 生成后检查空矩阵、NaN、p 值格式、表格对齐。
+- 不改迁移内核，因此不触发 natal 产品门禁；`phase0` 作为额外 sanity check。
+
+### F.6 判读与报告文案
+
+- **主证据**：算子级 per-deme 均值/方差/lag 协方差、守恒、负值；整模型覆盖/前沿/总量曲线和 CI。
+- **辅助证据**：Energy Distance/MMD² 的观测效应量 + 置换 p + self-split 基线。
+- 明确写：
+  - `p > 0.05` = “未检测到显著分布差异”，不是“分布完全相同”；
+  - 小 R、近常数特征、self-split 基线偏移时，优先检查特征/样本量；
+  - GPU vs Rust 若使用同一 seed/算法，可另做配对差异（逐 tick/逐特征）作为补充，但主框架仍按
+    独立两样本处理，避免配对假设。
+- 不把 C2ST 的 AUC/accuracy 混入新报告；旧结果保留为历史，不再作为结论。
+
+### F.7 实施顺序（待批准）
+
+1. 新增 `consistency_metrics.py` + 合成数据单元测试。
+2. 扩展算子级 runner，产出四后端 vs cpu 的 JSON。
+3. 修改 `compare_stencil_demo.py`：移除 C2ST 面板，接入算子汇总表 + Energy/MMD 矩阵。
+4. 审计 `compare_strategies_v3.py` 的 C2ST 调用者，按需保留/移除。
+5. 用现有 small `series.npz` 生成新 HTML；large 走 R<30 门控。
+6. `ruff`/`py_compile`、数值格式检查；汇报结果与残余风险。
+
+> 上述为计划，当前不改代码、不重跑 demo。

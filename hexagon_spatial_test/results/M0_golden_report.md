@@ -17,7 +17,7 @@
 | `golden/pde_wavespeed_reference.npz` | PDE 波速：4 驱动 × 20 个 avd（0.1–2.0） |
 | `golden/pde_waveshape_reference.npz` | PDE 波形：4 驱动 × avd∈{0.5,10} 的 `(xlist, ylist)` |
 | `golden/pde_reference_manifest.json` | ZIP 源路径、逐文件 SHA-256、域长/检查点 |
-| `Hex-model-main/parameter_sensitive/hex code上交版/` | 参考 ZIP 的持久解压（gitignored）；PDE 提取脚本默认读取该目录 |
+| `references/Hex-model-main/parameter_sensitive/hex code上交版/` | 参考 ZIP 的持久解压（gitignored）；PDE 提取脚本默认读取该目录 |
 | `results/m0_fig3_wavespeed_compare.json`、`results/m0_figS5_waveshape_summary.json` | 对照表 |
 
 ## 2. 选用的参考实现（与 prompt 的偏差说明）

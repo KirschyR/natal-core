@@ -10,27 +10,27 @@
 **目标**：以 [论文] 为对象，评估并复现其六边形（hex）空间基因驱动模型，借此**检验/扩展 natal-core 空间 GPU 旁路**；最终给出可复跑的实验与方法学对照。
 
 **阅读论文（重要）**
-- opencode **不能直接读 PDF**，但仓库内已有**面向 agent 的全文衍生素材包** `hexagon_spatial_test/hex_model_2026_paper/`，可视为原文等价（信息未删改，仅重排为可读文本）：
+- opencode **不能直接读 PDF**，但仓库内已有**面向 agent 的全文衍生素材包** `hexagon_spatial_test/references/hex_model_2026_paper/`，可视为原文等价（信息未删改，仅重排为可读文本）：
   - `README.md`：元数据、**页→章节映射**、公式速查、阅读协议；
   - `paper_fulltext.md`：**原文全文**，按 `<!-- ===== PDF PAGE n ===== -->` 分页，可引用 “p.n”；
   - `figures_and_tables.md`：15 幅图 + 4 张表的**逐项索引**（题注原文、轴/色条读数、图像路径、要点）；
-  - `candidate_simulation_methods.md`：方法学结构化档案（与 `hexagon_sptial_test.md` 同源）；
+  - `candidate_simulation_methods.md`：方法学结构化档案（与 `references/hexagon_sptial_test.md` 同源）；
   - `figures/`：插图原始 PNG（`figures/_preview/*.jpg` ≤1400px，供视觉模型）。
 - 阅读协议：方法细节 → `candidate_simulation_methods.md`；原文精确表述/数值 → `paper_fulltext.md` 按 p.n 定位；看图 → `figures/_preview/`。
-- 参考材料目录 `hexagon_spatial_test/` 已加入 `.gitignore`（用户操作），**不随仓库分发**。
+- 外部参考材料目录 `hexagon_spatial_test/references/` 已加入 `.gitignore`（用户操作），**不随仓库分发**。
 - 论文模型是**确定性、连续计数、无随机性**的（其自述首要缺陷）。这与 natal-core 的随机/离散能力互补：复现默认走**确定性**路径。
 
 **参考材料**
 | 路径 | 内容 |
 |---|---|
-| `hexagon_spatial_test/hex_model_2026_paper/` | **原文全文 + 图表索引 + 方法档案 + 插图（首选）** |
-| `hexagon_spatial_test/hexagon_sptial_test.md` | 早期方法学梳理（与 methods 档案同源，741 行） |
-| `hexagon_spatial_test/Hex-model-main/wavespeed_and_waveshape/` | 波速/波形：hex vs 反应扩散 PDE |
-| `hexagon_spatial_test/Hex-model-main/parameter_sensitive/` | 扩散/适合度/转化率敏感性（含预计算 `.mat`） |
-| `hexagon_spatial_test/Hex-model-main/radial_release_optimizer/` | 圆形释放优化（代码均匀 800×800） |
-| `hexagon_spatial_test/Hex-model-main/linear_release_optimizer/` | 线性/道路释放优化 |
-| `hexagon_spatial_test/Hex-model-main/hainan_model/` | 海南岛地理模型（2599×2601，月 K、轮渡） |
-| `hexagon_spatial_test/Hex-model-main/README.md` | 仓库工作流与指标定义 |
+| `hexagon_spatial_test/references/hex_model_2026_paper/` | **原文全文 + 图表索引 + 方法档案 + 插图（首选）** |
+| `hexagon_spatial_test/references/hexagon_sptial_test.md` | 早期方法学梳理（与 methods 档案同源，741 行） |
+| `hexagon_spatial_test/references/Hex-model-main/wavespeed_and_waveshape/` | 波速/波形：hex vs 反应扩散 PDE |
+| `hexagon_spatial_test/references/Hex-model-main/parameter_sensitive/` | 扩散/适合度/转化率敏感性（含预计算 `.mat`） |
+| `hexagon_spatial_test/references/Hex-model-main/radial_release_optimizer/` | 圆形释放优化（代码均匀 800×800） |
+| `hexagon_spatial_test/references/Hex-model-main/linear_release_optimizer/` | 线性/道路释放优化 |
+| `hexagon_spatial_test/references/Hex-model-main/hainan_model/` | 海南岛地理模型（2599×2601，月 K、轮渡） |
+| `hexagon_spatial_test/references/Hex-model-main/README.md` | 仓库工作流与指标定义 |
 - MATLAB 可用：`/opt/matlab`（R2026a）。用法：`matlab -batch "cd('<模块目录>'); <函数调用>"`（如 `main(1,10000,50)`），用于生成**外部 golden**。
 - 缺失件：`hainan_model/main.m` 需要 `drop.mat` 与 `release_m.png`（**仓库中不存在**），故海南“具体释放方案”不能原样重跑；但波浪/径向/线性模块的输入齐备，且 `parameter_sensitive/radial/*.mat` 有预计算结果。
 
@@ -274,16 +274,16 @@
 
 ### M4 — 决断门：迁移执行模型（高，需用户批准）
 - 依 M3 数据在 A/B/C 中选择；若选 A，按 §4「路线 A 设计（候选）」推进：
-  1. **原型验证（先做，低风险，repro 脚本）**：模板/标签展开与现 CSR **逐位一致**；归一化卷积/FFT 与 CSR **数学一致（~1e-12）**并与 M2 参考一致；给出内存/构建/每 tick 的对比。产物 `results/M4_routeA_prototype_report.md`。
-     - **状态（2026-09-29）**：`results/M4_routeA_prototype_report.md` + `m4_routeA_prototype.json`。已验：模板/标签三元组与 CSR **逐条相同**（权重差 ≤1.3e-16）；归一化卷积（直接/FFT）与 CSR 逐格差 ≤1.0e-15；存储压缩 12–26×；每步成本 k≤5 直接 stencil 最优、k≥11 FFT 最优（300²×51²：FFT 3.3 ms vs 直接 26.9 ms vs CSR 代理 789 ms）。
-  1b. **GPU cuFFT 概念验证**：`repro/m4_gpu_fft_prototype.py` + `results/m4_gpu_fft_prototype.json`（conda torch/cuFFT，非 natal）。GPU FFT 归一化卷积 vs CPU 直接卷积：f32 相对误差 ~2e-7、f64 ~1e-15；相对 CPU 直接卷积加速 5–70×（1000²×51²：GPU f32 3.6 ms vs CPU 226 ms）。
-  1c. **解析模板构造 + 构建时间**：`repro/m4_template_build.py` + `results/m4_template_build.json`。矩形域解析签名 → 构建 `O(n)+O(#templates·k²)`：300²×51² **0.61 s vs fold 63.5 s（104×）**，存储 58.7 MB vs CSR 3274 MB（~56×）；行数/目的地/权重与 CSR 一致（≤1.4e-16；60²k11 与 120²k21 为**全量**，300² 两例为**抽样核验**（~56 行 + 角/边/中心），解析推导保证全体一致）。
-   2. **产品化（高风险，需用户批准 + 独立 evaluator）**：以 **FFT 迁移内核**为主（CPU FFT + GPU cuFFT，按类 batched；GPU 为首选落点）+ 会话接线 + 模板/标签缓存持久化；**默认关闭**；中英文档同步；全量门禁（含 `phase0` bit-identical）。小核直接 stencil 暂不实现。
-     - **设计提案（2026-09-29）**：`results/M4_routeA_productization_design.md`（架构/缓存 key·失效/数值与确定性策略/验证门禁/风险/落地步骤/待决）。
+  1. **原型验证（先做，低风险，repro 脚本）**：模板/标签展开与现 CSR **逐位一致**；归一化卷积/FFT 与 CSR **数学一致（~1e-12）**并与 M2 参考一致；给出内存/构建/每 tick 的对比。产物 `_archive/results/M4_routeA_prototype_report.md`。
+     - **状态（2026-09-29）**：`_archive/results/M4_routeA_prototype_report.md` + `_archive/results/m4_routeA_prototype.json`。已验：模板/标签三元组与 CSR **逐条相同**（权重差 ≤1.3e-16）；归一化卷积（直接/FFT）与 CSR 逐格差 ≤1.0e-15；存储压缩 12–26×；每步成本 k≤5 直接 stencil 最优、k≥11 FFT 最优（300²×51²：FFT 3.3 ms vs 直接 26.9 ms vs CSR 代理 789 ms）。
+  1b. **GPU cuFFT 概念验证**：`_archive/repro/m4_gpu_fft_prototype.py` + `_archive/results/m4_gpu_fft_prototype.json`（conda torch/cuFFT，非 natal）。GPU FFT 归一化卷积 vs CPU 直接卷积：f32 相对误差 ~2e-7、f64 ~1e-15；相对 CPU 直接卷积加速 5–70×（1000²×51²：GPU f32 3.6 ms vs CPU 226 ms）。
+  1c. **解析模板构造 + 构建时间**：`_archive/repro/m4_template_build.py` + `_archive/results/m4_template_build.json`。矩形域解析签名 → 构建 `O(n)+O(#templates·k²)`：300²×51² **0.61 s vs fold 63.5 s（104×）**，存储 58.7 MB vs CSR 3274 MB（~56×）；行数/目的地/权重与 CSR 一致（≤1.4e-16；60²k11 与 120²k21 为**全量**，300² 两例为**抽样核验**（~56 行 + 角/边/中心），解析推导保证全体一致）。
+    2. **产品化（高风险，需用户批准 + 独立 evaluator）**：以 **FFT 迁移内核**为主（CPU FFT + GPU cuFFT，按类 batched；GPU 为首选落点）+ 会话接线 + 模板/标签缓存持久化；**默认关闭**；中英文档同步；全量门禁（含 `phase0` bit-identical）。小核直接 stencil 暂不实现。
+     - **设计提案（2026-09-29）**：`_archive/results/M4_routeA_productization_design.md`（架构/缓存 key·失效/数值与确定性策略/验证门禁/风险/落地步骤/待决）。
      - **实施（2026-09-29，用户确认 GPU cuFFT 路径）**：分阶段 S0–S4（见设计 §9）。
        **S0 已验**：cudarc 加 `cufft` feature + `rust/src/gpu/cufft.rs` 探针；`cargo test --features gpu gpu::cufft` = 1 passed（cuFFT 线性卷积 vs CPU 一致）；未改运行路径/契约。**S1（契约/前端）、S2（executor 接线）、S3（会话/文档/门禁）待做**；属高风险，需独立复核。
    3. 纳入根 `EVALUATE.md` 轮次。
-- **状态（2026-09-29）**：**路线 A 已选定并实现、独立复核通过**（复现通道 `EVALUATE.md` §17/§18/§19/§20/§21/§22/§23，最终 §23 = APPROVED）。产物：`migration_execution="fft"`（默认关闭，确定性 GPU）——GPU cuFFT 逐平面归一化卷积；模板/标签前端计划；`"fft"` 跳过 CSR 折叠；双构建门禁通过。设计/方案见 `results/M4_routeA_productization_design.md`。残余（非阻断）：`fft` 下 hooks/history/`restore→run`/`wrap`/`include_center`/不规则掩膜/大域性能未测；`MigrationFFTPlan` 未公开导出。
+- **状态（2026-09-29）**：**路线 A 已选定并实现、独立复核通过**（复现通道 `EVALUATE.md` §17/§18/§19/§20/§21/§22/§23，最终 §23 = APPROVED）。产物：`migration_execution="fft"`（默认关闭，确定性 GPU）——GPU cuFFT 逐平面归一化卷积；模板/标签前端计划；`"fft"` 跳过 CSR 折叠；双构建门禁通过。设计/方案见 `_archive/results/M4_routeA_productization_design.md`。残余（非阻断）：`fft` 下 hooks/history/`restore→run`/`wrap`/`include_center`/不规则掩膜/大域性能未测；`MigrationFFTPlan` 未公开导出。
 
 ### M5 — 径向释放优化（中）
 - **目标**：以声明式钩子 `Op.add` 实现逐周/逐代释放；计算 ≥90% 覆盖面积与 efficiency；对照论文 Table 1 的**定性排序**（归巢驱动效率远高）。
@@ -349,7 +349,7 @@
 ## 8. 交付物、仓库布局、流程与实现原则
 
 - **分支**：`recon/hex-model`（复现工作在此分支进行）。
-- **gitignore 策略（已调整）**：`hexagon_spatial_test/` 只屏蔽**信息来源**——`*.pdf`、`Hex-model-main/`、`hex_model_2026_paper/`、`hexagon_sptial_test.md`；**复现脚本与产物保留在跟踪树中**。
+- **gitignore 策略（已调整）**：外部论文/方法/参考材料统一放在 `hexagon_spatial_test/references/` 并整体 gitignore；**复现脚本与产物保留在跟踪树中**。M3/M4 加速线已归档到 `hexagon_spatial_test/_archive/`。
 - **产物布局（均在 `hexagon_spatial_test/` 下）**：`repro/`（脚本）、`golden/`（MATLAB/ZIP 外部参考）、`results/`（产出与报告）。
 - **流程与沟通（与 GPU 旁路一致）**：实现 → 自测 → 文档 → 独立 evaluator 复核（高风险）→ 门禁。复现项目**独立通道**为 `hexagon_spatial_test/EVALUATE.md`（主 agent 交接 §N ↔ evaluator 回执 §N+1）；**对 natal-core 产品代码的改动**仍走根 `EVALUATE.md` 与全量门禁。
 - **实现原则（用户确认）**：
@@ -376,7 +376,7 @@
 ## 10. 关键索引（快速定位）
 
 **论文资料包（agent 可读）**
-- 全文：`hexagon_spatial_test/hex_model_2026_paper/paper_fulltext.md`（按 `<!-- ===== PDF PAGE n ===== -->` 引用 p.n）。
+- 全文：`hexagon_spatial_test/references/hex_model_2026_paper/paper_fulltext.md`（按 `<!-- ===== PDF PAGE n ===== -->` 引用 p.n）。
 - 阅读协议与页映射：`.../README.md`；图表索引：`.../figures_and_tables.md`；方法档案：`.../candidate_simulation_methods.md`；插图：`.../figures/`。
 - ✅ 有全文派生包后，**不必依赖 PDF**；opencode 不能直接读 PDF 的限制已被绕开。
 

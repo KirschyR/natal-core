@@ -3,6 +3,9 @@
 > 状态：计划 v3（按 evaluator §27 修订 + 用户 2026-11-09 新要求：随机也走 GPU/route A）
 > 依据：用户决策；`AGENTS.md` / `quality_checks_spec*.md` / `docstring_spec.md` 为最高依据。
 > 范围：`recon/hex-model`。复现脚本默认不改产品代码；**随机 route A 属高风险产品改动**，须用户批准 + 根 `EVALUATE.md` + 全量门禁 + 独立复核。
+> **清理状态（2026-11-30）**：GPU FFT / route A / M0–M2 近似线已放弃；相关脚本与结果归档到
+> `hexagon_spatial_test/_archive/`，外部论文/参考材料统一到 `hexagon_spatial_test/references/`。
+> 当前主线见 `DirectStencilMigrationPlan.md` 与 `hexagon_spatial_test/Chasing_Plan.md`。
 
 ## 0. 目标与已冻结口径
 
@@ -11,7 +14,7 @@
 - 首个驱动 **homing**；随机采样先用**连续采样**；小范围优先。
 - **加速目标**：随机空间模型也要能用 GPU（route A / cuFFT）加速，这是 hex-recon 项目的核心目的之一。
 - 结果需有**带时间滑块的 HTML 热图**（整 grid，热度随时间）。
-- `event-seq/`、`hexagon_spatial_test/hex-model-new/` 与本轮无关，已 gitignore。
+- `event-seq/`、`hexagon_spatial_test/references/hex-model-new/` 与本轮无关，已 gitignore。
 
 ## 1. 加速路线与两阶段验证
 

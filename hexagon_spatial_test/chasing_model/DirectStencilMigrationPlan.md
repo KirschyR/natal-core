@@ -229,8 +229,8 @@ $$
 - 有效性与 $Z_s$：Pass 2 由源位置 $s=d-u$ 判断位移是否有效，并用 $Z_s$（$O(n)$ 预存或按位置算）归一化
   $w_{s,d}=K'(u)/Z_s$。
 - **不需要 reverse CSR**：gather 时枚举模板偏移即可。
-- 可复用 `hexagon_spatial_test/repro/m4_template_build.py` 的 `analytic_templates`；先验证其 offset/权重
-  与 CSR 一致，再用于 Pass 1。
+- 可复用 `hexagon_spatial_test/_archive/repro/m4_template_build.py` 的 `analytic_templates`（已归档）；
+  先验证其 offset/权重与 CSR 一致，再用于 Pass 1。
 
 ## 4. 数据布局与复杂度
 
@@ -319,7 +319,7 @@ $$
   （forward scratch + reverse CSR，无 atomics），受 `MAX_CSR_ROW` 与内存限制。
 - route A FFT：`rust/src/gpu/fft_migrate.rs`，确定性；随机近似 M1–M4 见
   `RandomnessRealization.md` §4（**本计划暂停该近似线，除历史对照外不再扩展**）。
-- 模板压缩：`hexagon_spatial_test/repro/m4_template_build.py`（确定性），可复用。
+- 模板压缩：`hexagon_spatial_test/_archive/repro/m4_template_build.py`（确定性，已归档），可复用。
 - 现有直接 stencil 分析：`RandomnessRealization.md` 附录 E。
 
 ## 7. 风险与未决

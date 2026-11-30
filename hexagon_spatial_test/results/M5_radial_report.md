@@ -11,7 +11,7 @@
 | 项 | 取值 |
 |---|---|
 | 模型 | **蚊虫年龄结构 hex 模型**（2 幼 + 5 雄成虫 + 8 雌成虫，逐周） |
-| 参考 | `Hex-model-main/radial_release_optimizer/main.m`（逐字复制到 `repro/ref/radial/`，仅加可选 `m,n` 参数） |
+| 参考 | `references/Hex-model-main/radial_release_optimizer/main.m`（逐字复制到 `repro/ref/radial/`，仅加可选 `m,n` 参数） |
 | 场地 | **500×500**（论文正文；代码硬编码 800×800 仅作参考） |
 | 释放 | 中心圆释放 `(t, h, r)`：半径 `r` 内每 hex、持续 `t` 周、每周向 `male0`/`female0` 各加 `h/2` |
 | 驱动 | homing **理想参数**（`drive_params.mat`：`dc=1, gcr=0, herr=0, ddfitness=1`；论文 Table 1「最优参数」） |

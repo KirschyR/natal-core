@@ -3150,3 +3150,95 @@ large R=3（31²/k11/avd1.5，100 ticks）：
 - 产物：`results/operator_consistency_gpu_only.json`、
   `results/stencil_demo/large_ground/`、`results/html/compare_stencil_demo_large_ground.html`。
 - 未改 natal；未 commit/push。
+
+## §48 — 工作区清理：外部参考合并与旧加速线归档（主 agent）
+
+### 48.0 范围与风险分类
+
+- 仅整理 `hexagon_spatial_test/` 的文件布局；不改迁移内核、生命周期、CPU CSR 语义、natal 产品代码。
+- 风险分类：文档与文件整理（局部）；不涉及数值语义。未运行 GPU demo、未构建 Rust、未改 natal。
+- 未 commit/push。
+
+### 48.1 外部参考统一到 `references/`
+
+移动到 `hexagon_spatial_test/references/`：
+
+- `hex_model_2026_paper/`
+- `Hex-model-main/`
+- `hex-model-new/`
+- `2026-bioRxiv：基于六边形模型的大规模模拟中基因驱动释放模式与传播的比较评估.pdf`
+- `PROMPT.md`
+- `hexagon_sptial_test.md`
+- `research/`
+
+`.gitignore` 的逐路径旧规则已替换为 `hexagon_spatial_test/references/`；`git ls-files hexagon_spatial_test/references` 为空，
+`git check-ignore -v` 命中新规则。`hex-model-new` 保留，仅移动位置。
+
+### 48.2 旧加速线归档到 `_archive/`
+
+移动到 `hexagon_spatial_test/_archive/`：
+
+- `chasing_model/scripts/`：`gpu_migration.py`、`a0_baseline.py`、`validate_gpu_outbound.py`、
+  `verify_routeA_deterministic.py`、`compare_strategies.py`、`compare_strategies_m2.py`、
+  `compare_rate05.py`、`refresh_v3.py`。
+- `chasing_model/results/`：`gpu_fft/`、`deterministic_compare/`、`strategies_v1/`、
+  `strategies_v2_r20_r10/`、`strategies_v3/`、`strategies_rate05/`、`operator_baselines.json`；
+  旧 HTML `compare_strategies_v1_*`、`v2_*`、`v3_*`、`deterministic_compare.html`；
+  `stencil_demo/small/c2st.png`。
+- `repro/`：`m3_gpu_probe.py`、`m3_scale_probe.py`、`m4_gpu_fft_prototype.py`、
+  `m4_routeA_prototype.py`、`m4_template_build.py`。
+- `results/`：`M3_gpu_report.md`、`M3_scale_report.md`、`m3_gpu_data.json`、`m3_scale_data.json`、
+  `M4_routeA_prototype_report.md`、`M4_routeA_productization_design.md`、
+  `m4_gpu_fft_prototype.json`、`m4_routeA_prototype.json`、`m4_template_build.json`。
+
+tracked 文件用 `git mv`（保留 rename 历史）；ignored HTML/PNG 用 `mv`；`__pycache__/` 与空
+`chasing_model/results/engine_compare/` 已删除。归档仍占磁盘，未删除。
+
+### 48.3 保留
+
+- 当前迁移/评估主线：`compare_stencil_demo.py`、`compare_strategies_v3.py`、
+  `compare_migration_models.py`、`direct_stencil_operator.py`、`operator_consistency.py`、
+  `consistency_metrics.py`、`direct_stencil_migration*`、`gpu_stencil_rs.py`、
+  `gpu_stencil_kernels.cu`、`rust_gpu_stencil/`、`validate_rust_stencil.py`、tests。
+- 当前结果：`stencil_demo/{small,large,large_ground}/`、`operator_consistency*.json`、
+  `*_gpu_stencil_validation.json`、`direct_stencil_operator.json`、`homing_tensor_3type_dc0.8.npy`、
+  当前三个 `compare_stencil_demo_*.html`。
+- 论文复现：M0/M1/M2/M5 报告与数据、`m1/m2/m5` 脚本、`golden/`、`repro/ref/`、
+  `natal_hex_wavespeed.py`、`gen_golden_*`、`verify_*`、`compare_*`。
+
+### 48.4 路径同步
+
+- `repro/gen_golden_pde_reference.py` 默认源改为
+  `hexagon_spatial_test/references/Hex-model-main/parameter_sensitive/...`。
+- `repro/m5_radial_reference.py` docstring 同步。
+- `Hex_model_recon.md`、`references/PROMPT.md`、`results/M0_golden_report.md`、
+  `results/M5_radial_report.md`、`chasing_model/PLAN.md` 路径同步。
+- `DirectStencilMigrationPlan.md` 与 `RandomnessRealization.md` 的 `m4_template_build` 引用改为
+  `hexagon_spatial_test/_archive/repro/m4_template_build.py`。
+- `golden/pde_reference_manifest.json` 的 `source`/`source_zip` 仍记录生成时旧路径，未重新生成；
+  如需刷新，运行 `gen_golden_pde_reference.py`。
+- 本文件历史章节（§1–§47）不改写，旧路径保留为历史记录；本节给出新布局映射。
+
+### 48.5 验证（主 agent 自测）
+
+- `git status --short`：除预期的 rename 与文档修改外，无 `references/` 文件。
+- `git check-ignore -v hexagon_spatial_test/references/*`：命中 `references/` 规则。
+- `git ls-files hexagon_spatial_test/references`：0。
+- `rg` 归档模块名（`gpu_migration`、`a0_baseline`、`validate_gpu_outbound`、
+  `verify_routeA_deterministic`、`compare_strategies_m2`、`compare_rate05`、`refresh_v3`、
+  `m4_gpu_fft_prototype`、`m4_routeA_prototype`）在 `_archive/` 外无引用。
+- `pytest hexagon_spatial_test/chasing_model/tests -q`：7 passed。
+- `py_compile` 当前脚本与 `repro/*.py`：OK。
+- `ruff check` 当前 `chasing_model/scripts/*.py`、tests 与本次修改的
+  `gen_golden_pde_reference.py`、`m5_radial_reference.py`：All checks passed。
+- 对全 `repro/*.py` 的 ruff 仍有 7 个**既有**告警，位于未修改的
+  `m5_engine_probe.py`、`natal_hex_wavespeed.py`、`verify_goldens.py`、`verify_m2.py`；
+  本次未扩大范围修复。
+- 未运行 GPU demo、未构建 Rust、未改 natal；因此未触发产品门禁。
+
+### 48.6 残余
+
+- `_archive/` 与 `references/` 仍占磁盘；后续可再决定是否删除归档或裁剪外部参考。
+- ignored HTML/PNG 不在 git 历史中；tracked 文件可从历史恢复。
+- 旧文档（本文件历史章节、归档报告）仍含旧路径；由本节说明映射。
+- 未 commit/push。

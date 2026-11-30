@@ -855,7 +855,7 @@ $X_{s,d}$ 依赖该源**整行**的 $S_s$。这带来两个实现问题：
 - 一个内部模板（$\kappa^2-1$ 个偏移与权重）；
 - 少量边界模板（数量约为 $O(R^2)$，$R=(\kappa-1)/2$ 为核半径）。
 
-这避免了每个 tick 重新判断边界，降低常数；随机路径可以复用同一套模板。M4 的 `m4_template_build.py` 已在确定性情形验证过这类模板压缩。
+这避免了每个 tick 重新判断边界，降低常数；随机路径可以复用同一套模板。M4 的 `m4_template_build.py` 已在确定性情形验证过这类模板压缩（现归档于 `hexagon_spatial_test/_archive/repro/m4_template_build.py`）。
 
 ### E.7 与现有实现、FFT 的选型
 

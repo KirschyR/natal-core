@@ -18,8 +18,8 @@ Usage::
     python repro/gen_golden_pde_reference.py [path-to-zip-or-extracted-dir]
 
 By default the already-extracted directory
-``../Hex-model-main/parameter_sensitive/hex code上交版/`` is used; if it is
-absent the sibling ``.zip`` is extracted to a temporary directory instead.
+``../references/Hex-model-main/parameter_sensitive/hex code上交版/`` is used;
+if it is absent the sibling ``.zip`` is extracted to a temporary directory instead.
 Set ``HEX_PDE_SOURCE`` to override.
 """
 
@@ -84,7 +84,7 @@ def main(argv: list[str]) -> int:
     elif os.environ.get("HEX_PDE_SOURCE"):
         src = Path(os.environ["HEX_PDE_SOURCE"]).resolve()
     else:
-        ps = hexroot / "Hex-model-main" / "parameter_sensitive"
+        ps = hexroot / "references" / "Hex-model-main" / "parameter_sensitive"
         extracted = ps / "hex code上交版"
         src = extracted if extracted.is_dir() else (ps / "hex code上交版.zip").resolve()
 

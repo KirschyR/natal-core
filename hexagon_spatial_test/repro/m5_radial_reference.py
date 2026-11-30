@@ -1,6 +1,6 @@
 """Faithful NumPy reproduction of the age-structured mosquito hex radial model.
 
-This translates ``Hex-model-main/radial_release_optimizer/main.m`` (the
+This translates ``references/Hex-model-main/radial_release_optimizer/main.m`` (the
 reference optimizer that underlies the paper's Table 1 circular-release
 analysis) into a deterministic NumPy/natal-primitive implementation:
 

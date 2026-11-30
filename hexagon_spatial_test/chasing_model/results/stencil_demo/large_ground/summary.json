@@ -1,0 +1,391 @@
+{
+  "config": {
+    "name": "large_ground",
+    "arena": 31,
+    "kernel_size": 11,
+    "avd": 1.5,
+    "ticks": 100,
+    "reps": 100,
+    "scale": 100.0,
+    "migration_rate": 0.5
+  },
+  "selected_demes": [
+    [
+      15,
+      15
+    ],
+    [
+      10,
+      15
+    ],
+    [
+      5,
+      15
+    ],
+    [
+      0,
+      15
+    ]
+  ],
+  "coverage": {
+    "gpu_stencil": {
+      "thr_0.1": {
+        "final_count_mean": 961.0,
+        "final_count_std": 0.0
+      },
+      "thr_0.5": {
+        "final_count_mean": 961.0,
+        "final_count_std": 0.0
+      },
+      "thr_0.9": {
+        "final_count_mean": 961.0,
+        "final_count_std": 0.0
+      }
+    },
+    "rust_stencil": {
+      "thr_0.1": {
+        "final_count_mean": 961.0,
+        "final_count_std": 0.0
+      },
+      "thr_0.5": {
+        "final_count_mean": 961.0,
+        "final_count_std": 0.0
+      },
+      "thr_0.9": {
+        "final_count_mean": 961.0,
+        "final_count_std": 0.0
+      }
+    }
+  },
+  "front": {
+    "gpu_stencil": {
+      "final_mean": 21.213203435596423,
+      "final_std": 3.570611593983174e-15,
+      "mean_over_time": 11.796997470315715
+    },
+    "rust_stencil": {
+      "final_mean": 21.213203435596423,
+      "final_std": 3.570611593983174e-15,
+      "mean_over_time": 11.793953453096188
+    }
+  },
+  "total": {
+    "gpu_stencil": {
+      "final_mean": 201983.13139827864,
+      "final_std": 255.558753897283,
+      "mean_over_time": 202077.38950789566
+    },
+    "rust_stencil": {
+      "final_mean": 201983.46179800565,
+      "final_std": 260.3377991393597,
+      "mean_over_time": 202081.35950111772
+    }
+  },
+  "drive_final_selected": {
+    "gpu_stencil": [
+      0.9999998447642849,
+      0.9999998032584072,
+      0.999998128343634,
+      0.9999958779446486
+    ],
+    "rust_stencil": [
+      0.9999999804701905,
+      0.9999999567688029,
+      0.9999994306209904,
+      0.9999970304010094
+    ]
+  },
+  "timing": {
+    "gpu_stencil": {
+      "wall_seconds_per_replicate_mean": 0.20940058872103692,
+      "wall_seconds_per_replicate_median": 0.18737676413729787,
+      "wall_seconds_per_replicate_min": 0.18206695280969143,
+      "wall_seconds_per_replicate_max": 0.2474406072869897,
+      "migration_seconds_per_replicate_mean": 0.03623287574388087,
+      "migration_seconds_per_replicate_median": 0.03557931957766414,
+      "migration_seconds_per_replicate_min": 0.03500199597328901,
+      "migration_seconds_per_replicate_max": 0.0380574120208621,
+      "migration_transfer_in_seconds_per_replicate_mean": 0.004766222918406129,
+      "migration_compute_seconds_per_replicate_mean": 0.028990547908470034,
+      "migration_transfer_out_seconds_per_replicate_mean": 0.0024761049170047046,
+      "migration_fraction_of_wall_mean": 0.17543577635590973,
+      "reps": 100,
+      "ticks": 100,
+      "jobs": 1,
+      "total_elapsed_seconds": 20.940978460013866
+    },
+    "rust_stencil": {
+      "wall_seconds_per_replicate_mean": 0.2158674197457731,
+      "wall_seconds_per_replicate_median": 0.20092225773259997,
+      "wall_seconds_per_replicate_min": 0.19873733539134264,
+      "wall_seconds_per_replicate_max": 0.262793050147593,
+      "migration_seconds_per_replicate_mean": 0.05400476828217506,
+      "migration_seconds_per_replicate_median": 0.053558092564344406,
+      "migration_seconds_per_replicate_min": 0.05326945148408413,
+      "migration_seconds_per_replicate_max": 0.05556390713900328,
+      "migration_transfer_in_seconds_per_replicate_mean": 0.00334834692068398,
+      "migration_compute_seconds_per_replicate_mean": 0.04801809847354889,
+      "migration_transfer_out_seconds_per_replicate_mean": 0.002638322887942195,
+      "migration_fraction_of_wall_mean": 0.2528291007718611,
+      "reps": 100,
+      "ticks": 100,
+      "jobs": 1,
+      "total_elapsed_seconds": 21.587765167467296
+    }
+  },
+  "operator_consistency": {
+    "config": {
+      "name": "large_ground",
+      "arena": 31,
+      "kernel_size": 11,
+      "avd": 1.5,
+      "reps": 100
+    },
+    "seed": 0,
+    "initial_total": 14717.0,
+    "rate": 0.5,
+    "methods": [
+      "gpu_stencil",
+      "rust_stencil"
+    ],
+    "reference": "gpu_stencil",
+    "reference_description": "gpu_stencil",
+    "repeat_identical_gpu_stencil": true,
+    "timing_per_rep_seconds": {
+      "gpu_stencil": 0.00030476531945168974,
+      "rust_stencil": 0.0004615204967558384
+    },
+    "comparisons": {
+      "rust_stencil": {
+        "reps": 100,
+        "mean_abs_rel_median": 6.3952805980780455e-09,
+        "mean_abs_rel_max": 4.070481828921836e-08,
+        "mean_outside_3se_fraction": 0.0,
+        "variance_ratio_median": 1.0000001889533767,
+        "variance_ratio_p05": 1.0000000134032252,
+        "variance_ratio_p95": 1.0000003721695405,
+        "variance_ratio_median_ci95": [
+          0.9809732567029423,
+          1.0192105870584978
+        ],
+        "mc_ratio_reference": 0.1421338109037403,
+        "lag_covariance": {
+          "0,0": {
+            "cpu": 11.1789488297294,
+            "candidate": 11.178950919333925,
+            "diff": 2.0896045249685358e-06
+          },
+          "0,1": {
+            "cpu": -0.7792927527650167,
+            "candidate": -0.7792928005698674,
+            "diff": -4.7804850633603735e-08
+          },
+          "1,0": {
+            "cpu": -0.7709695577100266,
+            "candidate": -0.7709696595067295,
+            "diff": -1.0179670284493625e-07
+          },
+          "1,1": {
+            "cpu": -0.4175899618273226,
+            "candidate": -0.41759003311915893,
+            "diff": -7.129183632326175e-08
+          },
+          "0,2": {
+            "cpu": -0.3696120459157419,
+            "candidate": -0.3696121231518247,
+            "diff": -7.723608275167493e-08
+          },
+          "2,0": {
+            "cpu": -0.25562649496808526,
+            "candidate": -0.25562654718283356,
+            "diff": -5.221474830285899e-08
+          }
+        },
+        "lag_abs_max": 2.0896045249685358e-06,
+        "lag_abs_mean": 4.066581243041452e-07,
+        "total_mean_cpu": 14716.999872727394,
+        "total_std_cpu": 5.493485166030918e-05,
+        "total_mean_candidate": 14716.999867405892,
+        "total_std_candidate": 6.248189863229984e-05,
+        "conservation_abs_error": 0.00013259410843602382,
+        "negative_fraction_cpu": 0.0,
+        "negative_fraction_candidate": 0.0
+      }
+    }
+  },
+  "full_model_consistency": {
+    "skipped": false,
+    "reps": {
+      "gpu_stencil": 100,
+      "rust_stencil": 100
+    },
+    "features": {
+      "n_input_features": 25,
+      "n_kept_features": 21,
+      "kept_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        21,
+        24
+      ],
+      "dropped_indices": [
+        13,
+        20,
+        22,
+        23
+      ]
+    },
+    "rbf_sigma": 5.3854248192475405,
+    "pairs": [
+      {
+        "a": "gpu_stencil",
+        "b": "rust_stencil",
+        "energy": {
+          "observed": -0.03651505871962257,
+          "p": 0.984
+        },
+        "mmd": {
+          "observed": -0.0036866984899175392,
+          "p": 0.981
+        }
+      }
+    ],
+    "self_split": {
+      "gpu_stencil": {
+        "energy": {
+          "mean": -0.015322547589546476,
+          "p05": -0.06631403265043372,
+          "p95": 0.03649358014070629,
+          "values": [
+            0.01705238455103597,
+            0.022962940329372294,
+            -0.037753139417739945,
+            -0.07223385809114369,
+            -0.04534654420693407,
+            -0.06424839874728594,
+            -0.052532053189814576,
+            -0.005434280459273744,
+            -0.053259038289206195,
+            -0.004005696636598444,
+            -0.04376213560102826,
+            -0.06600246289039635,
+            0.03363766308036631,
+            -0.0020813028015895796,
+            0.02338392020638924,
+            -0.03886760416791457,
+            -0.016882076378138322,
+            0.007291976598995831,
+            0.09075600428716513,
+            0.0008727500328093996
+          ]
+        },
+        "mmd": {
+          "mean": 0.0018211961498792784,
+          "p05": -0.0038626929483135397,
+          "p95": 0.009493523439216467,
+          "values": [
+            0.0015953675710302928,
+            0.0002948841508405575,
+            -0.002653808404539104,
+            -0.00029698743814488004,
+            0.010578619637915176,
+            -0.00129297651865512,
+            0.0076523326945450165,
+            0.0015529166655170457,
+            -0.0005625958145925036,
+            0.005319990302407929,
+            1.6366388559951872e-06,
+            0.005973517020176011,
+            0.004878208324445854,
+            -0.007026231498890256,
+            -0.0034133161603393525,
+            0.009436413112969166,
+            0.0008138574084939343,
+            0.009140674545908833,
+            -0.0018723883210232106,
+            -0.0036961909193358178
+          ]
+        }
+      },
+      "rust_stencil": {
+        "energy": {
+          "mean": -0.004034425770753547,
+          "p05": -0.05195330021800579,
+          "p95": 0.07617470223981747,
+          "values": [
+            0.010945559992679321,
+            -0.03588196835295232,
+            0.007492196974244081,
+            -0.00236965575205339,
+            0.09332632796124152,
+            -0.028327772701000065,
+            -0.009317292957347512,
+            -0.022379944220968007,
+            -0.0027628641425199163,
+            -0.04768352151364663,
+            -0.04142600393323548,
+            0.007355784356256834,
+            0.07527198509658461,
+            -0.050353824952700244,
+            0.0066359329449170446,
+            0.02238257374332253,
+            0.004153260615094467,
+            0.03479209734517852,
+            -0.020198055659355063,
+            -0.08234333025881124
+          ]
+        },
+        "mmd": {
+          "mean": 0.00015182015172906515,
+          "p05": -0.005063934867228892,
+          "p95": 0.007939499134369532,
+          "values": [
+            -0.0005104317405517644,
+            -0.004042721468807242,
+            0.003536737069432805,
+            0.00033708965459000595,
+            -0.0007580629793080274,
+            0.008950203433003123,
+            -0.0016293033016354652,
+            0.007886304171283554,
+            -0.0032985756354757534,
+            -0.002022954522136189,
+            0.0019454022900160517,
+            0.007316913824277238,
+            -0.004075738367683268,
+            -0.001486699662097024,
+            -0.005043971241062595,
+            -0.001938149592942029,
+            0.0030165411273139764,
+            -0.005443243764388539,
+            0.0029578133889529568,
+            -0.002660749648200511
+          ]
+        }
+      }
+    }
+  },
+  "consistency_heatmaps": {
+    "energy": "energy_distance_heatmap.png",
+    "mmd": "mmd2_heatmap.png"
+  },
+  "html": "compare_stencil_demo_large_ground.html",
+  "line_plot": "selected_demes.png"
+}

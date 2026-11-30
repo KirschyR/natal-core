@@ -3132,3 +3132,21 @@ large R=3（31²/k11/avd1.5，100 ticks）：
 - `operator_consistency.py` 支持 `--strategies/--reference/--name/--arena/--kernel-size/--avd/--reps`，
   可生成 `operator_consistency_gpu_only.json`。
 - 尚未运行 large ground 具体测试。
+
+### 47.6 large ground GPU-only 结果（R=100）
+
+- 配置：31²/k11/avd1.5、100 ticks、rate=0.5；仅 `gpu_stencil`（CuPy）与 `rust_stencil`；
+  不运行 CPU CSR，也不构建 CSR。
+- 算子级（rust vs gpu_stencil，R=100）：
+  - 平均相对差最大 `4.07e-8`；均值 |Δ|>3SE 比例 0；
+  - 方差比中位 `1.00000019`，bootstrap 95% CI `[0.9810, 1.0192]`；
+  - lag 最大/平均绝对差 `2.09e-6 / 4.07e-7`；守恒 `1.33e-4`；负值 0。
+- 整模型（R=100）：
+  - total elapsed：CuPy `21.690 s`、Rust `22.002 s`；
+  - migration/rep：CuPy `0.0367 s`、Rust `0.0540 s`；
+  - 覆盖均 `961/961`；总量 `201983.13 / 201983.46`；
+  - 特征 25→21；Energy `-0.0365` p=`0.984`；MMD² `-0.00369` p=`0.981`；
+  - self-split 均值在 0 附近。
+- 产物：`results/operator_consistency_gpu_only.json`、
+  `results/stencil_demo/large_ground/`、`results/html/compare_stencil_demo_large_ground.html`。
+- 未改 natal；未 commit/push。

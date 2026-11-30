@@ -1,0 +1,89 @@
+{
+  "methods": [
+    "gpu_stencil",
+    "rust_stencil"
+  ],
+  "reference": "gpu_stencil",
+  "configs": {
+    "large_ground": {
+      "config": {
+        "name": "large_ground",
+        "arena": 31,
+        "kernel_size": 11,
+        "avd": 1.5,
+        "reps": 100
+      },
+      "seed": 0,
+      "initial_total": 14717.0,
+      "rate": 0.5,
+      "methods": [
+        "gpu_stencil",
+        "rust_stencil"
+      ],
+      "reference": "gpu_stencil",
+      "reference_description": "gpu_stencil",
+      "repeat_identical_gpu_stencil": true,
+      "timing_per_rep_seconds": {
+        "gpu_stencil": 0.00030476531945168974,
+        "rust_stencil": 0.0004615204967558384
+      },
+      "comparisons": {
+        "rust_stencil": {
+          "reps": 100,
+          "mean_abs_rel_median": 6.3952805980780455e-09,
+          "mean_abs_rel_max": 4.070481828921836e-08,
+          "mean_outside_3se_fraction": 0.0,
+          "variance_ratio_median": 1.0000001889533767,
+          "variance_ratio_p05": 1.0000000134032252,
+          "variance_ratio_p95": 1.0000003721695405,
+          "variance_ratio_median_ci95": [
+            0.9809732567029423,
+            1.0192105870584978
+          ],
+          "mc_ratio_reference": 0.1421338109037403,
+          "lag_covariance": {
+            "0,0": {
+              "cpu": 11.1789488297294,
+              "candidate": 11.178950919333925,
+              "diff": 2.0896045249685358e-06
+            },
+            "0,1": {
+              "cpu": -0.7792927527650167,
+              "candidate": -0.7792928005698674,
+              "diff": -4.7804850633603735e-08
+            },
+            "1,0": {
+              "cpu": -0.7709695577100266,
+              "candidate": -0.7709696595067295,
+              "diff": -1.0179670284493625e-07
+            },
+            "1,1": {
+              "cpu": -0.4175899618273226,
+              "candidate": -0.41759003311915893,
+              "diff": -7.129183632326175e-08
+            },
+            "0,2": {
+              "cpu": -0.3696120459157419,
+              "candidate": -0.3696121231518247,
+              "diff": -7.723608275167493e-08
+            },
+            "2,0": {
+              "cpu": -0.25562649496808526,
+              "candidate": -0.25562654718283356,
+              "diff": -5.221474830285899e-08
+            }
+          },
+          "lag_abs_max": 2.0896045249685358e-06,
+          "lag_abs_mean": 4.066581243041452e-07,
+          "total_mean_cpu": 14716.999872727394,
+          "total_std_cpu": 5.493485166030918e-05,
+          "total_mean_candidate": 14716.999867405892,
+          "total_std_candidate": 6.248189863229984e-05,
+          "conservation_abs_error": 0.00013259410843602382,
+          "negative_fraction_cpu": 0.0,
+          "negative_fraction_candidate": 0.0
+        }
+      }
+    }
+  }
+}

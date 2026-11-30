@@ -1131,3 +1131,33 @@ python scripts/compare_stencil_demo.py \
 - 整模型 Energy/MMD 为两策略一对；热图为 2×2（对角线 self-split，下三角跨策略）。
 - 输出名由 `--name` 决定（如 `large_ground`），避免覆盖现有 large 结果。
 - 若 `R >= 30` 做整模型置换检验；否则按既有门控跳过。
+
+### 18.5 large ground GPU-only 结果（R=100）
+
+配置：`large_ground` = 31²/k11/avd1.5、100 ticks、rate=0.5；仅
+`gpu_stencil`（CuPy）与 `rust_stencil`，不运行 CPU CSR。
+
+**算子级（rust vs gpu_stencil，R=100）**
+
+- 平均相对差最大 `4.07e-8`；均值 |Δ|>3SE 比例 0；
+- 方差比中位 `1.00000019`，bootstrap 95% CI `[0.9810, 1.0192]`；
+- lag 协方差最大/平均绝对差 `2.09e-6 / 4.07e-7`；
+- 总量守恒误差 `1.33e-4`；负值比例 0。
+
+**整模型（R=100）**
+
+| 策略 | wall / migration (s/rep) | 总实际耗时 (s) | 覆盖 | 总量 mean |
+|---|---|---|---|---|
+| gpu_stencil（CuPy） | 0.217 / 0.0367 | 21.690 | 961/961 | 201983.13 |
+| rust_stencil | 0.220 / 0.0540 | 22.002 | 961/961 | 201983.46 |
+
+- 特征 25 → 保留 21；Energy Distance 观测 `-0.0365`，置换 p=`0.984`；
+  MMD² 观测 `-0.00369`，p=`0.981`；
+- self-split 均值：Energy gpu `-0.0153`、rust `-0.0040`；MMD² gpu `0.00182`、rust `0.000152`；
+- 同分布原假设下未检测到显著差异；p>0.05 不等于分布完全相同。
+
+**产物**
+
+- `results/operator_consistency_gpu_only.json`
+- `results/stencil_demo/large_ground/`（summary、series、热图、曲线）
+- `results/html/compare_stencil_demo_large_ground.html`

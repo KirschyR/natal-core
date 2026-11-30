@@ -442,7 +442,7 @@ def _full_model_section(
     if energy_png is not None and energy_png.exists():
         heatmaps.append(
             '<div style="flex:1 1 420px;min-width:360px;max-width:560px">'
-            "<h4>Energy Distance（下三角：观测值/p；对角线：self-split）</h4>"
+            "<h4>Energy Distance（无偏 U；下三角：观测值/p；对角线：self-split）</h4>"
             f'<img style="width:100%;height:auto" '
             f'src="data:image/png;base64,{_image_uri(energy_png)}">'
             "</div>"
@@ -450,7 +450,7 @@ def _full_model_section(
     if mmd_png is not None and mmd_png.exists():
         heatmaps.append(
             '<div style="flex:1 1 420px;min-width:360px;max-width:560px">'
-            "<h4>MMD²（下三角：观测值/p；对角线：self-split）</h4>"
+            "<h4>MMD²（无偏 U；下三角：观测值/p；对角线：self-split）</h4>"
             f'<img style="width:100%;height:auto" '
             f'src="data:image/png;base64,{_image_uri(mmd_png)}">'
             "</div>"
@@ -677,7 +677,7 @@ def run_config(
         _html(
             frames,
             line_png,
-            f"直接 stencil 随机迁移 demo（CPU/GPU）：{cfg['name']} "
+            f"直接 stencil 随机迁移 demo：{cfg['name']} "
             f"({rows}x{cols}, k{cfg['kernel_size']}, avd={cfg['avd']:g}, "
             f"rate={cfg['migration_rate']:g}, R={cfg['reps']}; methods={'+'.join(methods)})",
             timing,

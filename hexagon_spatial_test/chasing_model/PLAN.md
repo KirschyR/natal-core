@@ -7,7 +7,7 @@
 > `hexagon_spatial_test/_archive/`，外部论文/参考材料统一到 `hexagon_spatial_test/references/`。
 > 有用功能已提取为 `model_core.py`（生命周期/采样/记录）、`migration_reference.py`（CSR 参考/核/lag）、
 > `hex_plotting.py`（绘图）；旧 `compare_strategies_v3.py` / `compare_migration_models.py` 已归档。
-> 当前主线见 `DirectStencilMigrationPlan.md` 与 `hexagon_spatial_test/Chasing_Plan.md`。
+> 当前主线见 `DirectStencilMigrationPlan.md` 与 `hexagon_spatial_test/chasing_model/Chasing_Plan.md`。
 
 ## 0. 目标与已冻结口径
 

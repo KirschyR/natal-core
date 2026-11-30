@@ -3123,3 +3123,12 @@ large R=3（31²/k11/avd1.5，100 ticks）：
 - large R=3 不做多维检验。
 - CPU CSR 仍是 NumPy 镜像，未与 natal Rust CPU CSR 交叉核对。
 - 未改 natal；未 commit/push。
+
+### 47.5 GPU-only large ground 脚本准备（未运行）
+
+- `compare_stencil_demo.py` 新增 `--strategies`（可只选 `gpu_stencil,rust_stencil`）、
+  `--operator-json`、`--arena/--kernel-size/--avd`、`--name`。
+- 无 `cpu` 时不构建 CSR、不运行 CPU 迁移；算子表 reference 可设为 `gpu_stencil`。
+- `operator_consistency.py` 支持 `--strategies/--reference/--name/--arena/--kernel-size/--avd/--reps`，
+  可生成 `operator_consistency_gpu_only.json`。
+- 尚未运行 large ground 具体测试。

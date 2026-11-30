@@ -126,13 +126,15 @@ def stencil_migrate_data_gpu(
     }
 
 
-def _gpu_warmup(rows: int, cols: int, n_planes: int, kernel: np.ndarray) -> None:
+def _gpu_warmup(
+    rows: int, cols: int, n_planes: int, kernel: np.ndarray, methods: tuple[str, ...]
+) -> None:
     """Initialize CUDA contexts and geometry caches outside the timing loop."""
-    if "gpu_stencil" in STRATEGIES:
+    if "gpu_stencil" in methods:
         migrator = _cupy_migrator(rows, cols, n_planes, kernel)
         migrator.upload(np.ones((n_planes, rows * cols), dtype=np.float32))
         migrator.run(0.5, 0, 0)
-    if "rust_stencil" in STRATEGIES:
+    if "rust_stencil" in methods:
         migrator = _rust_migrator(rows, cols, n_planes, kernel)
         migrator.upload(np.ones((n_planes, rows * cols), dtype=np.float32))
         migrator.run(0.5, 0, 0)
@@ -320,10 +322,11 @@ def _operator_table(operator_data: dict | None) -> str:
             f"<td>{item['negative_fraction_candidate']:.3%}</td>"
             "</tr>"
         )
+    reference = operator_data.get("reference", "cpu")
     return f"""
-<h3>算子级一致性（候选后端 vs CPU CSR）</h3>
+<h3>算子级一致性（候选后端 vs {reference}）</h3>
 <p>R = {operator_data['config']['reps']}；初始总量 = {operator_data['initial_total']:.1f}。
-“均值 |Δ|&gt;3SE 比例”是 per-deme 均值差超过 3 个标准误的 deme 比例；“方差比”为候选/CPU，
+“均值 |Δ|&gt;3SE 比例”是 per-deme 均值差超过 3 个标准误的 deme 比例；“方差比”为候选/{reference}，
 附中位数的 bootstrap 95% 置信区间；lag 列汇总 6 个平移的平均空间协方差差异。</p>
 <table border="1" cellpadding="4" style="margin:auto;border-collapse:collapse">
 <tr><th>候选后端</th><th>均值 |Δ|&gt;3SE 比例</th><th>均值相对差 中位/最大</th>
@@ -467,6 +470,7 @@ def _html(
     line_png: Path,
     title: str,
     timing: dict,
+    methods: tuple[str, ...],
     operator_data: dict | None,
     full_model: dict,
     energy_png: Path | None,
@@ -495,7 +499,7 @@ def _html(
         f"<td>{_timing_cell(s, 'migration_seconds_per_replicate')}</td>"
         f"<td>{_breakdown_cell(s)}</td>"
         f"<td>{timing[s].get('total_elapsed_seconds', 0.0):.3f}</td></tr>"
-        for s in DISPLAY
+        for s in methods
         if s in timing
     )
     return f"""<!DOCTYPE html>
@@ -511,7 +515,7 @@ in/compute/out 为 H2D/计算/D2H；total elapsed 是整个策略 batch 的实�
 {timing_rows}
 </table>
 {_operator_table(operator_data)}
-{_full_model_section(full_model, DISPLAY, energy_png, mmd_png)}
+{_full_model_section(full_model, methods, energy_png, mmd_png)}
 <div id="bar"><button id="play">播放</button>
 <input id="slider" type="range" min="0" max="{len(frames)-1}" value="0">
 <span id="lbl">tick 0</span></div>
@@ -527,25 +531,30 @@ document.getElementById('play').onclick=function(){{if(timer){{clearInterval(tim
 </script></body></html>"""
 
 
-def run_config(cfg: dict, jobs: int = 1) -> dict:
+def run_config(
+    cfg: dict,
+    jobs: int = 1,
+    methods: tuple[str, ...] = STRATEGIES,
+    operator_json: Path = OPERATOR_JSON,
+) -> dict:
     """Run one playground configuration and write its artifacts."""
     rows = cols = cfg["arena"]
     kernel = v3.hex_gaussian(cfg["kernel_size"], cfg["avd"])
-    csr = v3.build_csr(rows, cols, kernel)
+    csr = v3.build_csr(rows, cols, kernel) if "cpu" in methods else None
     tensor = v3.homing_tensor()
     selected = v3.select_demes(rows, cols)
     per_strategy: dict[str, dict[str, np.ndarray]] = {}
     timing: dict[str, dict] = {}
     operator_payload = (
-        json.loads(OPERATOR_JSON.read_text(encoding="utf-8")) if OPERATOR_JSON.exists() else None
+        json.loads(operator_json.read_text(encoding="utf-8")) if operator_json.exists() else None
     )
     operator_data = (
         operator_payload.get("configs", {}).get(cfg["name"]) if operator_payload else None
     )
     n_planes = v3.Z * v3.S * (v3.A - v3.NEW_ADULT_AGE)
-    if "gpu_stencil" in STRATEGIES or "rust_stencil" in STRATEGIES:
-        _gpu_warmup(rows, cols, n_planes, kernel)
-    for strategy in STRATEGIES:
+    if "gpu_stencil" in methods or "rust_stencil" in methods:
+        _gpu_warmup(rows, cols, n_planes, kernel, methods)
+    for strategy in methods:
         strategy_start = time.perf_counter()
         strategy_jobs = 1 if strategy in {"gpu_stencil", "rust_stencil"} else jobs
         if strategy_jobs > 1:
@@ -601,26 +610,26 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
 
     mean = {
         strategy: {key: value.mean(axis=0) for key, value in per_strategy[strategy].items()}
-        for strategy in STRATEGIES
+        for strategy in methods
     }
     std = {
         strategy: {
             key: value.std(axis=0, ddof=1) if cfg["reps"] > 1 else np.zeros_like(value.mean(axis=0))
             for key, value in per_strategy[strategy].items()
         }
-        for strategy in STRATEGIES
+        for strategy in methods
     }
 
     out_dir = RESULTS / cfg["name"]
     out_dir.mkdir(parents=True, exist_ok=True)
     line_png = out_dir / "selected_demes.png"
-    v3.DISPLAY = DISPLAY
+    v3.DISPLAY = methods
     v3.COLORS = COLORS
     v3.line_plot(mean, std, cfg["ticks"], selected, line_png)
 
     mean_fields = {
         strategy: per_strategy[strategy]["fields"][: min(5, cfg["reps"])].mean(axis=0)
-        for strategy in STRATEGIES
+        for strategy in methods
     }
     frames = v3.render_frames(mean_fields, rows, cols, cfg["name"])
     ticks = [
@@ -631,12 +640,12 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
     ]
     series_arrays = {
         f"{strategy}_{key}": per_strategy[strategy][key]
-        for strategy in STRATEGIES
+        for strategy in methods
         for key in ("drive", "total", "front")
     }
     try:
         full_model = consistency.full_model_consistency(
-            series_arrays, STRATEGIES, ticks, cfg["ticks"], seed=0
+            series_arrays, methods, ticks, cfg["ticks"], seed=0
         )
     except ValueError as exc:
         full_model = {"skipped": True, "reason": str(exc)}
@@ -646,7 +655,7 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
         energy_png = out_dir / "energy_distance_heatmap.png"
         mmd_png = out_dir / "mmd2_heatmap.png"
         _plot_consistency_heatmap(
-            DISPLAY,
+            methods,
             full_model["pairs"],
             full_model["self_split"],
             "energy",
@@ -654,7 +663,7 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
             energy_png,
         )
         _plot_consistency_heatmap(
-            DISPLAY,
+            methods,
             full_model["pairs"],
             full_model["self_split"],
             "mmd",
@@ -670,8 +679,9 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
             line_png,
             f"直接 stencil 随机迁移 demo（CPU/GPU）：{cfg['name']} "
             f"({rows}x{cols}, k{cfg['kernel_size']}, avd={cfg['avd']:g}, "
-            f"rate={cfg['migration_rate']:g}, R={cfg['reps']})",
+            f"rate={cfg['migration_rate']:g}, R={cfg['reps']}; methods={'+'.join(methods)})",
             timing,
+            methods,
             operator_data,
             full_model,
             energy_png,
@@ -702,13 +712,13 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
                 }
                 for i, threshold in enumerate(v3.COVERS)
             }
-            for strategy in STRATEGIES
+            for strategy in methods
         },
-        "front": {strategy: summarize(per_strategy[strategy]["front"]) for strategy in STRATEGIES},
-        "total": {strategy: summarize(per_strategy[strategy]["total"]) for strategy in STRATEGIES},
+        "front": {strategy: summarize(per_strategy[strategy]["front"]) for strategy in methods},
+        "total": {strategy: summarize(per_strategy[strategy]["total"]) for strategy in methods},
         "drive_final_selected": {
             strategy: [float(mean[strategy]["drive"][-1, d]) for d in range(len(selected))]
-            for strategy in STRATEGIES
+            for strategy in methods
         },
         "timing": timing,
         "operator_consistency": operator_data,
@@ -725,14 +735,14 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
         out_dir / "series.npz",
         **{
             f"{strategy}_{key}": per_strategy[strategy][key]
-            for strategy in STRATEGIES
+            for strategy in methods
             for key in ("drive", "non_egg", "juvenile", "coverage", "front", "total")
         },
         **{
             f"{strategy}_field_mean5": per_strategy[strategy]["fields"][
                 : min(5, cfg["reps"])
             ].mean(axis=0)
-            for strategy in STRATEGIES
+            for strategy in methods
         },
     )
     return summary
@@ -744,7 +754,36 @@ def main() -> int:
     parser.add_argument("--reps", type=int, default=0, help="override replicate count")
     parser.add_argument("--ticks", type=int, default=0, help="override tick count")
     parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument(
+        "--strategies",
+        default="",
+        help="comma-separated subset of cpu,gpu_stencil,rust_stencil; default is all",
+    )
+    parser.add_argument(
+        "--operator-json",
+        default="",
+        help="operator-level consistency JSON; default depends on whether cpu is included",
+    )
+    parser.add_argument("--arena", type=int, default=0, help="override square arena size")
+    parser.add_argument("--kernel-size", type=int, default=0, help="override kernel size")
+    parser.add_argument("--avd", type=float, default=0.0, help="override mean dispersal")
+    parser.add_argument(
+        "--name", default="", help="rename the output config (e.g. large_ground)"
+    )
     args = parser.parse_args()
+    if args.strategies:
+        methods = tuple(part.strip() for part in args.strategies.split(",") if part.strip())
+    else:
+        methods = STRATEGIES
+    allowed = {"cpu", "gpu_stencil", "rust_stencil", "stencil"}
+    if not methods or any(method not in allowed for method in methods):
+        raise SystemExit(f"unsupported strategies: {methods}")
+    if args.operator_json:
+        operator_json = Path(args.operator_json)
+    elif "cpu" in methods:
+        operator_json = OPERATOR_JSON
+    else:
+        operator_json = HERE / "results" / "operator_consistency_gpu_only.json"
     wanted = set(args.configs.split(","))
     RESULTS.mkdir(parents=True, exist_ok=True)
     HTML_DIR.mkdir(parents=True, exist_ok=True)
@@ -757,8 +796,20 @@ def main() -> int:
             cfg["reps"] = args.reps
         if args.ticks > 0:
             cfg["ticks"] = args.ticks
-        print(f"[run] {cfg['name']} reps={cfg['reps']} ticks={cfg['ticks']} ...", flush=True)
-        summaries.append(run_config(cfg, args.jobs))
+        if args.arena > 0:
+            cfg["arena"] = args.arena
+        if args.kernel_size > 0:
+            cfg["kernel_size"] = args.kernel_size
+        if args.avd > 0.0:
+            cfg["avd"] = args.avd
+        if args.name:
+            cfg["name"] = args.name
+        print(
+            f"[run] {cfg['name']} reps={cfg['reps']} ticks={cfg['ticks']} "
+            f"strategies={methods} ...",
+            flush=True,
+        )
+        summaries.append(run_config(cfg, args.jobs, methods, operator_json))
     print(json.dumps(summaries, indent=2))
     return 0
 

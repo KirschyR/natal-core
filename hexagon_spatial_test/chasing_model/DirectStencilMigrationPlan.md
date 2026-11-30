@@ -1106,3 +1106,28 @@ migration 本身的倍数更大（400–500×），compute 分项的倍数约 50
   - small R=50 仍属探索性；正式结论建议 R≥100。
   - large R=3 只展示曲线/算子级，不做多维检验。
   - CPU CSR 仍是 NumPy 镜像，尚未与 natal Rust CPU CSR 交叉核对。
+
+### 18.4 large ground GPU-only 运行准备（待批准后执行）
+
+`compare_stencil_demo.py` 已支持通过 `--strategies` 只选 GPU 后端，并可用 `--name` 区分输出：
+
+```bash
+# 先为同一大场生成双后端算子级对照（reference 用 gpu_stencil）
+python scripts/operator_consistency.py \
+    --configs large --name large_ground \
+    --strategies gpu_stencil,rust_stencil --reference gpu_stencil \
+    --arena <N> --kernel-size <K> --avd <A> --reps <R> \
+    --out results/operator_consistency_gpu_only.json
+
+# 再生成大场整模型 HTML（不构建/不运行 CPU CSR）
+python scripts/compare_stencil_demo.py \
+    --configs large --name large_ground \
+    --strategies gpu_stencil,rust_stencil \
+    --arena <N> --kernel-size <K> --avd <A> --reps <R> --ticks <T> \
+    --operator-json results/operator_consistency_gpu_only.json
+```
+
+- 无 `cpu` 时不会构建 CSR、不运行 CPU 迁移；算子表只比较 `rust_stencil vs gpu_stencil`。
+- 整模型 Energy/MMD 为两策略一对；热图为 2×2（对角线 self-split，下三角跨策略）。
+- 输出名由 `--name` 决定（如 `large_ground`），避免覆盖现有 large 结果。
+- 若 `R >= 30` 做整模型置换检验；否则按既有门控跳过。

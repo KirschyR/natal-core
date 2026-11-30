@@ -1,12 +1,13 @@
-"""Operator-level consistency runner for CPU CSR / CuPy / Rust backends.
+"""Operator-level consistency runner for selected spatial backends.
 
-Produces ``results/operator_consistency.json`` with per-deme mean/variance,
-lag covariance, conservation, and negative-value checks for every candidate
-backend against the CPU CSR reference.
+By default this compares CPU CSR, CuPy ``gpu_stencil``, and Rust
+``rust_stencil`` against the CPU CSR reference.  ``--strategies``/``--reference``
+allow a two-backend comparison (for example GPU-only large-ground runs).
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import time
 from pathlib import Path
@@ -24,64 +25,142 @@ CONFIGS = [
     {"name": "small", "arena": 15, "kernel_size": 7, "avd": 0.8, "reps": 100},
     {"name": "large", "arena": 31, "kernel_size": 11, "avd": 1.5, "reps": 50},
 ]
+DEFAULT_STRATEGIES = ("cpu", "gpu_stencil", "rust_stencil")
 
 
-def _run_config(cfg: dict, seed: int = 0, low: int = 5, high: int = 26) -> dict:
+def _sample_backend(
+    method: str,
+    field: np.ndarray,
+    kernel: np.ndarray,
+    csr: tuple[np.ndarray, np.ndarray, np.ndarray] | None,
+    cupy: CuPyStencilMigrator | None,
+    rust: GpuStencilMigrator | None,
+    seeds: list[int],
+) -> tuple[np.ndarray, float]:
+    samples = np.empty((len(seeds), field.size), dtype=np.float64)
+    elapsed = 0.0
+    for index, rep_seed in enumerate(seeds):
+        t0 = time.perf_counter()
+        if method == "cpu":
+            if csr is None:
+                raise ValueError("CPU CSR reference requires the CPU strategy")
+            rng = np.random.default_rng(rep_seed)
+            samples[index] = reference.cpu_stochastic(field.ravel(), csr, 0.5, rng)
+        elif method == "gpu_stencil":
+            if cupy is None:
+                raise ValueError("gpu_stencil migrator was not created")
+            samples[index] = cupy.migrate(field[None, :], 0.5, rep_seed, 0)[0]
+        elif method == "rust_stencil":
+            if rust is None:
+                raise ValueError("rust_stencil migrator was not created")
+            samples[index] = rust.migrate(field[None, :], 0.5, rep_seed, 0)[0]
+        else:
+            raise ValueError(f"unsupported operator backend: {method}")
+        elapsed += time.perf_counter() - t0
+    return samples, elapsed / len(seeds)
+
+
+def _run_config(
+    cfg: dict,
+    methods: tuple[str, ...],
+    reference_method: str,
+    seed: int = 0,
+    low: int = 5,
+    high: int = 26,
+) -> dict:
+    if reference_method not in methods:
+        raise ValueError("reference must be one of the selected strategies")
     rows = cols = int(cfg["arena"])
     reps = int(cfg["reps"])
-    n = rows * cols
     kernel = reference.hex_gaussian(int(cfg["kernel_size"]), float(cfg["avd"]))
     field = np.random.default_rng(seed).integers(low, high, size=(rows, cols)).astype(np.float64)
-    csr = reference.build_csr(rows, cols, kernel)
-    cupy = CuPyStencilMigrator(rows, cols, 1, kernel)
-    rust = GpuStencilMigrator(rows, cols, 1, kernel)
-    cpu_samples = np.empty((reps, n), dtype=np.float64)
-    cupy_samples = np.empty_like(cpu_samples)
-    rust_samples = np.empty_like(cpu_samples)
-    timing = {"cpu": 0.0, "gpu_stencil": 0.0, "rust_stencil": 0.0}
-    for rep in range(reps):
-        rep_seed = seed + 1 + rep
-        rng = np.random.default_rng(rep_seed)
-        t0 = time.perf_counter()
-        cpu_samples[rep] = reference.cpu_stochastic(field.ravel(), csr, 0.5, rng)
-        timing["cpu"] += time.perf_counter() - t0
-        t0 = time.perf_counter()
-        cupy_samples[rep] = cupy.migrate(field[None, :], 0.5, rep_seed, 0)[0]
-        timing["gpu_stencil"] += time.perf_counter() - t0
-        t0 = time.perf_counter()
-        rust_samples[rep] = rust.migrate(field[None, :], 0.5, rep_seed, 0)[0]
-        timing["rust_stencil"] += time.perf_counter() - t0
+    csr = reference.build_csr(rows, cols, kernel) if "cpu" in methods else None
+    cupy = CuPyStencilMigrator(rows, cols, 1, kernel) if "gpu_stencil" in methods else None
+    rust = GpuStencilMigrator(rows, cols, 1, kernel) if "rust_stencil" in methods else None
+    seeds = [seed + 1 + rep for rep in range(reps)]
+    samples: dict[str, np.ndarray] = {}
+    timing: dict[str, float] = {}
+    for method in methods:
+        samples[method], timing[method] = _sample_backend(
+            method, field, kernel, csr, cupy, rust, seeds
+        )
     initial_total = float(field.sum())
     comparisons = {
-        "gpu_stencil": metrics.operator_summary(
-            cpu_samples, cupy_samples, rows, cols, initial_total=initial_total, seed=seed + 1
-        ),
-        "rust_stencil": metrics.operator_summary(
-            cpu_samples, rust_samples, rows, cols, initial_total=initial_total, seed=seed + 2
-        ),
+        method: metrics.operator_summary(
+            samples[reference_method],
+            samples[method],
+            rows,
+            cols,
+            initial_total=initial_total,
+            seed=seed + 1 + index,
+        )
+        for index, method in enumerate(methods)
+        if method != reference_method
     }
-    repeated = cupy.migrate(field[None, :], 0.5, seed + 999, 0)
-    repeated_again = cupy.migrate(field[None, :], 0.5, seed + 999, 0)
+    repeat_identical = None
+    if cupy is not None:
+        first = cupy.migrate(field[None, :], 0.5, seed + 999, 0)
+        second = cupy.migrate(field[None, :], 0.5, seed + 999, 0)
+        repeat_identical = bool(np.array_equal(first, second))
     return {
         "config": cfg,
         "seed": seed,
         "initial_total": initial_total,
         "rate": 0.5,
-        "cpu_reference": "NumPy mirror of natal continuous CSR",
-        "repeat_identical_gpu_stencil": bool(np.array_equal(repeated, repeated_again)),
-        "timing_per_rep_seconds": {key: value / reps for key, value in timing.items()},
+        "methods": list(methods),
+        "reference": reference_method,
+        "reference_description": (
+            "NumPy mirror of natal continuous CSR"
+            if reference_method == "cpu"
+            else reference_method
+        ),
+        "repeat_identical_gpu_stencil": repeat_identical,
+        "timing_per_rep_seconds": timing,
         "comparisons": comparisons,
     }
 
 
 def main() -> int:
-    payload = {"configs": {}}
-    for cfg in CONFIGS:
-        print(f"[run] {cfg['name']} reps={cfg['reps']} ...", flush=True)
-        payload["configs"][cfg["name"]] = _run_config(cfg)
-    RESULTS.mkdir(parents=True, exist_ok=True)
-    out = RESULTS / "operator_consistency.json"
-    out.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--configs", default="small,large")
+    parser.add_argument(
+        "--strategies",
+        default=",".join(DEFAULT_STRATEGIES),
+        help="comma-separated backends; subset of cpu,gpu_stencil,rust_stencil",
+    )
+    parser.add_argument("--reference", default="cpu")
+    parser.add_argument("--reps", type=int, default=0)
+    parser.add_argument("--arena", type=int, default=0)
+    parser.add_argument("--kernel-size", type=int, default=0)
+    parser.add_argument("--avd", type=float, default=0.0)
+    parser.add_argument(
+        "--name", default="", help="rename the output config (e.g. large_ground)"
+    )
+    parser.add_argument("--out", type=Path, default=RESULTS / "operator_consistency.json")
+    args = parser.parse_args()
+    methods = tuple(part.strip() for part in args.strategies.split(",") if part.strip())
+    if not methods:
+        raise SystemExit("at least one strategy is required")
+    wanted = set(args.configs.split(","))
+    payload = {"methods": list(methods), "reference": args.reference, "configs": {}}
+    for original in CONFIGS:
+        if original["name"] not in wanted:
+            continue
+        cfg = dict(original)
+        if args.reps > 0:
+            cfg["reps"] = args.reps
+        if args.arena > 0:
+            cfg["arena"] = args.arena
+        if args.kernel_size > 0:
+            cfg["kernel_size"] = args.kernel_size
+        if args.avd > 0.0:
+            cfg["avd"] = args.avd
+        if args.name:
+            cfg["name"] = args.name
+        print(f"[run] {cfg['name']} reps={cfg['reps']} strategies={methods} ...", flush=True)
+        payload["configs"][cfg["name"]] = _run_config(cfg, methods, args.reference)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     print(json.dumps(payload, indent=2))
     return 0
 

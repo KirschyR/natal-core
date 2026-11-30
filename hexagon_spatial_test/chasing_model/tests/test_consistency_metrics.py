@@ -17,12 +17,6 @@ def _samples(seed: int = 0, n: int = 120, q: int = 4) -> tuple[np.ndarray, np.nd
     return rng.normal(size=(n, q)), rng.normal(size=(n, q))
 
 
-def test_energy_and_mmd_zero_for_identical_samples() -> None:
-    a, _ = _samples()
-    assert abs(cm.energy_distance(a, a)) < 1e-12
-    assert abs(cm.mmd2_rbf(a, a)) < 1e-12
-
-
 def test_same_distribution_is_not_detected() -> None:
     a, b = _samples(seed=3)
     energy, p_energy = cm.permutation_test(a, b, cm.energy_distance, n_perm=199, seed=1)
@@ -30,8 +24,8 @@ def test_same_distribution_is_not_detected() -> None:
     mmd, p_mmd = cm.permutation_test(
         a, b, lambda x, y: cm.mmd2_rbf(x, y, sigma=sigma), n_perm=199, seed=2
     )
-    assert energy >= 0.0
-    assert mmd >= -1e-12
+    assert abs(energy) < 0.1
+    assert abs(mmd) < 0.05
     assert p_energy > 0.01
     assert p_mmd > 0.01
 
@@ -71,7 +65,7 @@ def test_self_split_returns_distribution() -> None:
     a, _ = _samples(seed=6)
     result = cm.self_split(a, cm.energy_distance, n_splits=5, seed=7)
     assert result is not None
-    assert result["mean"] >= 0.0
+    assert abs(result["mean"]) < 0.1
     assert result["p05"] <= result["p95"]
     assert len(result["values"]) == 5
 
@@ -85,3 +79,20 @@ def test_operator_summary_invariants() -> None:
     assert 0.0 <= summary["variance_ratio_median"]
     assert summary["negative_fraction_candidate"] == 0.0
     assert summary["lag_abs_max"] >= 0.0
+
+def test_unbiased_u_statistics_have_zero_mean_under_null() -> None:
+    """Unequal/equal sample sizes must share the same zero-mean baseline."""
+    tolerances = {"energy": 0.02, "mmd": 0.005}
+    for n, m in ((25, 50), (25, 25), (50, 50)):
+        rng = np.random.default_rng(100 + n + m)
+        energies = []
+        mmds = []
+        for _ in range(200):
+            a = rng.normal(size=(n, 3))
+            b = rng.normal(size=(m, 3))
+            energies.append(cm.energy_distance(a, b))
+            mmds.append(cm.mmd2_rbf(a, b))
+        energy_mean = float(np.mean(energies))
+        mmd_mean = float(np.mean(mmds))
+        assert abs(energy_mean) < tolerances["energy"], (n, m, energy_mean)
+        assert abs(mmd_mean) < tolerances["mmd"], (n, m, mmd_mean)

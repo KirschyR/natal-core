@@ -36,18 +36,20 @@ def lag_covariance(
 
 
 def energy_distance(a: np.ndarray, b: np.ndarray) -> float:
-    """Return the standard empirical (biased) Energy Distance.
+    """Return the unbiased empirical Energy Distance (U-statistic).
 
-    The V-statistic uses all within-sample pairs, including the diagonal.  It
-    is nonnegative and exactly zero for identical samples, at the cost of the
-    usual O(1/n) finite-sample bias.
+    Within-sample distance sums exclude the diagonal, so the estimator has
+    expectation zero under the null ``P_A = P_B``.  Finite samples may give a
+    small negative value.
     """
-    if len(a) < 2 or len(b) < 2:
+    n = len(a)
+    m = len(b)
+    if n < 2 or m < 2:
         raise ValueError("Energy Distance needs at least two samples per group")
     cross = float(cdist(a, b).mean())
-    aa = float(cdist(a, a).mean())
-    bb = float(cdist(b, b).mean())
-    return max(0.0, 2.0 * cross - aa - bb)
+    aa = float(cdist(a, a).sum() / (n * (n - 1)))
+    bb = float(cdist(b, b).sum() / (m * (m - 1)))
+    return 2.0 * cross - aa - bb
 
 
 def rbf_bandwidth(a: np.ndarray, b: np.ndarray) -> float:
@@ -63,14 +65,25 @@ def rbf_bandwidth(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def mmd2_rbf(a: np.ndarray, b: np.ndarray, sigma: float | None = None) -> float:
-    """Return the standard empirical RBF-MMD² (biased V-statistic)."""
+    """Return the unbiased RBF-MMD² (U-statistic).
+
+    Within-sample kernel sums exclude the diagonal, so the estimator has
+    expectation zero under the null ``P_A = P_B``.  Finite samples may give a
+    small negative value.
+    """
+    n = len(a)
+    m = len(b)
+    if n < 2 or m < 2:
+        raise ValueError("MMD² needs at least two samples per group")
     if sigma is None:
         sigma = rbf_bandwidth(a, b)
     inv = 1.0 / (2.0 * sigma * sigma)
-    kaa = np.exp(-inv * cdist(a, a) ** 2).mean()
-    kbb = np.exp(-inv * cdist(b, b) ** 2).mean()
-    kab = np.exp(-inv * cdist(a, b) ** 2).mean()
-    return float(kaa + kbb - 2.0 * kab)
+    kaa_matrix = np.exp(-inv * cdist(a, a) ** 2)
+    kbb_matrix = np.exp(-inv * cdist(b, b) ** 2)
+    kaa = float((kaa_matrix.sum() - np.trace(kaa_matrix)) / (n * (n - 1)))
+    kbb = float((kbb_matrix.sum() - np.trace(kbb_matrix)) / (m * (m - 1)))
+    kab = float(np.exp(-inv * cdist(a, b) ** 2).mean())
+    return kaa + kbb - 2.0 * kab
 
 
 def permutation_test(

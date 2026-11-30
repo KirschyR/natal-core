@@ -361,11 +361,12 @@ def _plot_consistency_heatmap(
     mask = np.triu(np.ones((n, n), dtype=bool), k=1)
     visible = np.ma.masked_where(mask, data)
     finite = data[np.isfinite(data)]
-    vmax = float(finite.max()) if finite.size else 1.0
-    if vmax <= 0.0:
-        vmax = 1.0
+    vmin = min(0.0, float(finite.min())) if finite.size else 0.0
+    vmax = max(0.0, float(finite.max())) if finite.size else 1.0
+    if vmax <= vmin:
+        vmax = vmin + 1.0
     fig, ax = plt.subplots(figsize=(5.4, 4.8))
-    image = ax.imshow(visible, cmap="viridis", vmin=0.0, vmax=vmax)
+    image = ax.imshow(visible, cmap="viridis", vmin=vmin, vmax=vmax)
     ax.set_xticks(range(n))
     ax.set_xticklabels(methods, rotation=45, ha="right", rotation_mode="anchor")
     ax.set_yticks(range(n))
@@ -385,7 +386,8 @@ def _plot_consistency_heatmap(
                 fontsize=8.2,
                 color=("black" if luminance > 0.55 else "white"),
             )
-    fig.colorbar(image, ax=ax, label="distance (larger = more different)")
+    colorbar = fig.colorbar(image, ax=ax, label="distance (0 = no difference; larger = more different)")
+    colorbar.ax.axhline(0.0, color="black", linewidth=1.0)
     ax.set_title(title)
     fig.tight_layout()
     fig.savefig(out, dpi=150)
@@ -416,14 +418,16 @@ def _full_model_section(
             f"<p>R = {reps_text}；保留特征 {features['n_kept_features']}"
             f"/{features['n_input_features']}（剔除近常数/饱和列）；"
             f"RBF 带宽 = {full_model['rbf_sigma']:.3g}；置换次数 999，"
-            "self-split 20 次。Energy Distance 使用标准经验 V 统计量，"
-            "MMD² 使用 biased RBF V 统计量。</p>"
+            "self-split 20 次。Energy Distance 使用无偏 U 统计量，"
+            "MMD² 使用无偏 RBF U 统计量（Unbiased U-statistic）。</p>"
         ),
         (
             "<p><b>怎么看：</b>两张热图都是下三角矩阵。下三角单元格是两策略的观测距离，"
             "括号内是置换 p 值；对角线是同一策略随机对半的 self-split 基线。"
             "颜色越深/数值越大，两组样本分布越远。p &gt; 0.05 表示“未检测到显著分布差异”，"
-            "不等于分布完全相同；若观测距离与对角线基线接近，也更支持一致。</p>"
+            "不等于分布完全相同；若观测距离与对角线基线接近，也更支持一致。"
+            "在同分布原假设下，无偏 U 统计量的理论期望为 0；有限样本下可能出现接近 0 的微小负值，"
+            "这已消除 self-split（半样本量）与跨策略对比（全样本量）之间的样本量期望偏差。</p>"
         ),
         (
             "<p><b>说明了什么：</b>Energy Distance 对均值、方差、协方差差异都敏感；"
@@ -646,7 +650,7 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
             full_model["pairs"],
             full_model["self_split"],
             "energy",
-            "Energy Distance",
+            "Energy Distance (unbiased U)",
             energy_png,
         )
         _plot_consistency_heatmap(
@@ -654,7 +658,7 @@ def run_config(cfg: dict, jobs: int = 1) -> dict:
             full_model["pairs"],
             full_model["self_split"],
             "mmd",
-            "MMD^2",
+            "MMD^2 (unbiased U)",
             mmd_png,
         )
 

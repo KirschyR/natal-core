@@ -3072,7 +3072,7 @@ large R=3（31²/k11/avd1.5，100 ticks）：
 ### 47.1 改动清单
 
 - 新增 `scripts/consistency_metrics.py`：
-  - `energy_distance`（标准经验 V-statistic）、`mmd2_rbf`（biased RBF V-statistic）；
+  - `energy_distance`（无偏 U-statistic）、`mmd2_rbf`（无偏 RBF U-statistic）；
   - `permutation_test`（B=999，右尾 p）、`self_split`（K=20）、`robust_standardize`；
   - `build_model_features`、`full_model_consistency`、`operator_summary`。
 - 新增 `scripts/operator_consistency.py`：CPU/CuPy/Rust 单 tick 算子级采样，输出
@@ -3118,7 +3118,8 @@ large R=3（31²/k11/avd1.5，100 ticks）：
 
 ### 47.4 残余
 
-- Energy/MMD 使用 biased V-statistic；p 为右尾置换；R=50 仍属探索性，正式结论建议 R≥100。
+- Energy/MMD 使用无偏 U-statistic；同分布下期望为 0，有限样本可出现小负值；热图色阶包含 0 线；
+  p 为右尾置换；R=50 仍属探索性，正式结论建议 R≥100。
 - large R=3 不做多维检验。
 - CPU CSR 仍是 NumPy 镜像，未与 natal Rust CPU CSR 交叉核对。
 - 未改 natal；未 commit/push。

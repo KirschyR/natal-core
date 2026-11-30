@@ -1061,8 +1061,8 @@ migration 本身的倍数更大（400–500×），compute 分项的倍数约 50
 - 新增 `scripts/consistency_metrics.py`：
   - 算子级 `operator_summary`：per-deme 均值差/3SE、方差比 + bootstrap CI、lag 协方差、
     总量/守恒/负值；
-  - 整模型：特征清洗、pooled 稳健标准化、Energy Distance（标准经验 V-statistic）、
-    RBF-MMD²（biased V-statistic）、B=999 置换检验、K=20 self-split 阴性对照；
+  - 整模型：特征清洗、pooled 稳健标准化、Energy Distance（无偏 U-statistic）、
+    RBF-MMD²（无偏 U-statistic）、B=999 置换检验、K=20 self-split 阴性对照；
   - R<30 时整模型多维检验自动跳过。
 - 新增 `scripts/operator_consistency.py`：
   - 对 small/large 的 CPU CSR、CuPy `gpu_stencil`、Rust `rust_stencil` 做单 tick 算子级采样；
@@ -1089,6 +1089,8 @@ migration 本身的倍数更大（400–500×），compute 分项的倍数约 50
   - cpu `19.338 / 23.316 s`；
   - CuPy `3.482 / 0.630 s`；
   - Rust `3.703 / 0.651 s`。
+- 无偏 U 统计量在同分布下期望为 0，有限样本可出现接近 0 的微小负值；热图色阶使用
+  `vmin=min(0, nanmin)` / `vmax=max(0, nanmax)` 并标注 0 线，避免负值被截断。
 - 产物：
   - `results/html/compare_stencil_demo_small.html`（中文；3 策略、算子表、Energy/MMD 下三角热图）；
   - `results/html/compare_stencil_demo_large.html`（中文；3 策略、算子表、整模型门控）；
@@ -1100,7 +1102,7 @@ migration 本身的倍数更大（400–500×），compute 分项的倍数约 50
 - `ruff` / `py_compile`：通过。
 - 未改迁移内核/natal；未 commit/push。
 - 残余：
-  - Energy 使用 biased V-statistic；MMD² 使用 biased RBF V-statistic；p 为右尾置换。
+  - Energy 与 MMD² 均使用无偏 U-statistic；p 为右尾置换；有限样本下 U 统计量可能出现小负值。
   - small R=50 仍属探索性；正式结论建议 R≥100。
   - large R=3 只展示曲线/算子级，不做多维检验。
   - CPU CSR 仍是 NumPy 镜像，尚未与 natal Rust CPU CSR 交叉核对。

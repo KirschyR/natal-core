@@ -12,8 +12,8 @@ import json
 import time
 from pathlib import Path
 
-import compare_migration_models as reference
 import consistency_metrics as metrics
+import migration_reference as reference
 import numpy as np
 from direct_stencil_migration_cupy import CuPyStencilMigrator
 from gpu_stencil_rs import GpuStencilMigrator

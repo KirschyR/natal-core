@@ -5,6 +5,8 @@
 > 范围：`recon/hex-model`。复现脚本默认不改产品代码；**随机 route A 属高风险产品改动**，须用户批准 + 根 `EVALUATE.md` + 全量门禁 + 独立复核。
 > **清理状态（2026-11-30）**：GPU FFT / route A / M0–M2 近似线已放弃；相关脚本与结果归档到
 > `hexagon_spatial_test/_archive/`，外部论文/参考材料统一到 `hexagon_spatial_test/references/`。
+> 有用功能已提取为 `model_core.py`（生命周期/采样/记录）、`migration_reference.py`（CSR 参考/核/lag）、
+> `hex_plotting.py`（绘图）；旧 `compare_strategies_v3.py` / `compare_migration_models.py` 已归档。
 > 当前主线见 `DirectStencilMigrationPlan.md` 与 `hexagon_spatial_test/Chasing_Plan.md`。
 
 ## 0. 目标与已冻结口径
@@ -157,7 +159,7 @@ results/                           # JSON（HTML/PNG 受全局 ignore）
 - lag 协方差：**M1 明显优于 M0**（M0 丢失 (1,1)/(0,2) 的负相关）。
 - 均值：M0 中位 0.9%/最大 4.6%；M1 1.2%/5.9%（R=300 的 MC 噪声内）。
 - 残余：M1 的 per-deme 方差比 p05–p95 为 0.46–1.50（边界/非均匀 N 的局部调制）；部分 lag 协方差低 15–35%（circulant/uniform 近似）。下一步：改善局部缩放/边界处理，或用精确有限域协方差校验。
-- 产物：`scripts/compare_migration_models.py`、`results/compare_migration_models.json`、`results/compare_migration_models.png`。
+- 产物（历史）：`_archive/chasing_model/scripts/compare_migration_models.py`、`results/compare_migration_models.json`、`results/compare_migration_models.png`。
 
 ## 10. 下一步执行计划（文件与对比清单）
 
@@ -188,12 +190,12 @@ results/                           # JSON（HTML/PNG 受全局 ignore）
 
 ### 10.4 执行顺序（2026-11-12 更新）
 
-- **已完成**：三策略全模型数据比较（`scripts/compare_strategies.py`；small 15²/k7/avd0.8/R20 + large 31²/k11/avd1.5/R10；`scale=100`；mean±SD + 三策略 HTML）。
+- **已完成**：三策略全模型数据比较（`_archive/chasing_model/scripts/compare_strategies.py`；small 15²/k7/avd0.8/R20 + large 31²/k11/avd1.5/R10；`scale=100`；mean±SD + 三策略 HTML）。
 - **用户暂缓/当前不做**：① 算子单独抽模块（不必要）；② M1 边界/M4 精修（不在当前计划）。
 - **下一步**：
   1. **NumPy 全模型 CPU CSR vs natal 引擎跨引擎校验**（确定性轨迹 + 随机矩），确认 CPU 参考的可信度。
   2. 若校验通过：用 **M0**（空间形态更接近 CPU）或 CPU CSR 做 chasing 初探（S1/S2）。
-  3. 通用 `viz_html`/`run_chasing`（当前 HTML 已内联在 `scripts/compare_strategies.py`）。
+  3. 通用 `viz_html`/`run_chasing`（旧 HTML 已内联在归档的 `compare_strategies.py`）。
   4. `chase` 实验（小范围 → 放大）。
 
 ## 11. 直接 stencil 随机迁移（方案 A，已选定）

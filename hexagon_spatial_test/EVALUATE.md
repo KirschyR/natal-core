@@ -3196,10 +3196,11 @@ tracked 文件用 `git mv`（保留 rename 历史）；ignored HTML/PNG 用 `mv`
 
 ### 48.3 保留
 
-- 当前迁移/评估主线：`compare_stencil_demo.py`、`compare_strategies_v3.py`、
-  `compare_migration_models.py`、`direct_stencil_operator.py`、`operator_consistency.py`、
+- 当前迁移/评估主线：`compare_stencil_demo.py`、`model_core.py`、`migration_reference.py`、
+  `hex_plotting.py`、`direct_stencil_operator.py`、`operator_consistency.py`、
   `consistency_metrics.py`、`direct_stencil_migration*`、`gpu_stencil_rs.py`、
   `gpu_stencil_kernels.cu`、`rust_gpu_stencil/`、`validate_rust_stencil.py`、tests。
+  （§49 将旧 `compare_strategies_v3.py` / `compare_migration_models.py` 的有用功能提取到前三个模块并归档旧脚本。）
 - 当前结果：`stencil_demo/{small,large,large_ground}/`、`operator_consistency*.json`、
   `*_gpu_stencil_validation.json`、`direct_stencil_operator.json`、`homing_tensor_3type_dc0.8.npy`、
   当前三个 `compare_stencil_demo_*.html`。
@@ -3241,4 +3242,69 @@ tracked 文件用 `git mv`（保留 rename 历史）；ignored HTML/PNG 用 `mv`
 - `_archive/` 与 `references/` 仍占磁盘；后续可再决定是否删除归档或裁剪外部参考。
 - ignored HTML/PNG 不在 git 历史中；tracked 文件可从历史恢复。
 - 旧文档（本文件历史章节、归档报告）仍含旧路径；由本节说明映射。
+- 未 commit/push。
+
+## §49 — 提取 compare 脚本有用模块并归档旧脚本（主 agent）
+
+### 49.0 范围与风险
+
+- 纯代码拆分：从 `compare_migration_models.py` / `compare_strategies_v3.py` 提取当前仍被使用的功能；
+  不改数值公式、随机流、生命周期、迁移内核、CPU CSR 语义、natal。
+- 风险分类：局部代码修改（影响范围明确）；未运行 GPU demo、未构建 Rust。
+- 未 commit/push。
+
+### 49.1 新模块
+
+- `scripts/migration_reference.py`：`hex_gaussian`、`build_csr`、`continuous_binomial`、
+  `continuous_multinomial`、`cpu_stochastic`、`lag_covariance`；以及 `CSR` 类型别名。
+- `scripts/model_core.py`：常量、`homing_tensor`、`age_vector`、`initial_state`、连续采样器、
+  `reproduction`、`event_r`、`event_s`、`event_a`、`cpu_migrate`、`select_demes`、`record`。
+- `scripts/hex_plotting.py`：`_hex_geometry`、`render_frames`、`line_plot`；`methods`/`colors`
+  改为显式参数，不再依赖可变模块全局。
+
+### 49.2 归档旧脚本
+
+- `compare_migration_models.py` → `_archive/chasing_model/scripts/`
+- `compare_strategies_v3.py` → 同一目录。
+- 旧 M0/M1/M2 对比、C2ST、`sample_summary` 等未提取，只保留在归档历史中。
+- `compare_rate05.py`、`refresh_v3.py`、`a0_baseline.py` 等归档脚本仍同目录，可自洽 import 归档的 v3。
+
+### 49.3 引用更新
+
+- `compare_stencil_demo.py`：改用 `model_core` / `migration_reference` / `hex_plotting`，不再 import v3。
+- `operator_consistency.py`、`direct_stencil_operator.py`、`validate_rust_stencil.py`：
+  改用 `migration_reference`。
+- 新增 `tests/test_model_core.py`：核/CSR 归一化、CPU CSR 守恒/非负、lag 协方差、
+  生命周期+migration smoke、`record`。
+- 文档：`PLAN.md`、`Chasing_Plan.md`、`DirectStencilMigrationPlan.md`、
+  `RandomnessRealization.md` 引用同步。
+
+### 49.4 等价性验证（归档前）
+
+- `compare_migration_models` vs `migration_reference`：
+  - `hex_gaussian` / `build_csr` 逐位一致；
+  - `continuous_binomial` / `continuous_multinomial` 同 seed 一致；
+  - `cpu_stochastic` 同 seed 逐位一致；
+  - `lag_covariance` 逐值一致。
+- `compare_strategies_v3` vs `model_core`：
+  - 常量、`SURVIVAL`、`age_vector`、`initial_state`、`select_demes` 一致；
+  - `homing_tensor` 一致；
+  - 5 tick 的 `reproduction → event_r → event_s → event_a → cpu_migrate` 同 seed 逐位一致；
+  - `record` 逐字段一致。
+- 全部通过（临时脚本运行，未保留文件）。
+
+### 49.5 自测
+
+- `pytest hexagon_spatial_test/chasing_model/tests -q`：**11 passed**。
+- `py_compile` 当前 `scripts/*.py` 与 tests：OK。
+- `ruff check` 当前 `scripts/*.py` 与 tests：All checks passed。
+- 导入 smoke：`migration_reference`、`model_core`、`hex_plotting`、`compare_stencil_demo`、
+  `direct_stencil_operator` 均 OK。
+- `render_frames` + `line_plot` 小数据 smoke：OK（临时目录）。
+- 未运行 GPU demo、未构建 Rust、未改 natal；未触发产品门禁。
+
+### 49.6 残余
+
+- M0/M1/M2 对比与 C2ST 只保留在 `_archive`，不属于活动 API。
+- 新脚本模块未纳入 `src` 覆盖率门禁；本次以等价性与 smoke test 验证，未声称 95% 行覆盖率。
 - 未 commit/push。

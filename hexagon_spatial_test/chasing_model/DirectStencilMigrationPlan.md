@@ -263,7 +263,7 @@ $$
 - 先做**完整 kernel + 边界判断**版本（不做模板优化），实现 Pass 1/Pass 2；逐边 RNG 使用与后续 GPU
   一致的 **Philox4x32-10 key 结构**，Gamma 用 **Marsaglia–Tsang**（与后续 GPU 原型一致）。
 - 场景：`rate=0.5`；15²/k7/avd0.8、31²/k11/avd1.5；单平面；R=100–300。
-- 对照：CPU CSR 随机迁移（`scripts/compare_migration_models.py` / v3 的 `cpu_migrate`）。
+- 对照：CPU CSR 随机迁移（`scripts/migration_reference.py` / `scripts/model_core.py` 的 `cpu_migrate`）。
 - 指标：per-deme 均值、方差比、lag 平均协方差、总种群 mean/std、负值比例、逐源守恒；
   - 同 seed 两次运行逐位一致；
   - Pass 1/Pass 2 的 `G_{s,d}` 重放一致（可在原型中直接断言）；
@@ -459,7 +459,7 @@ $$
 - 生命周期仍在 CPU；每个 tick 做 H2D → GPU 两遍迁移 → D2H。Demo 计时把 migration 拆成
   `transfer_in / compute / transfer_out`，并计入总 migration。
 - GPU 策略在 demo 中**顺序执行**（不放进 CUDA 不安全的 fork 进程池）；CPU 策略仍可多 worker。
-- demo 用 `/opt/conda/bin/python` 运行；`compare_strategies_v3.homing_tensor` 在无 natal 时读取
+- demo 用 `/opt/conda/bin/python` 运行；`model_core.homing_tensor` 在无 natal 时读取
   `results/homing_tensor_3type_dc0.8.npy` 缓存，因此 CPU 生命周期不需要 natal。
 
 ### 12.2 计时（exact，rate=0.5，100 ticks，per replicate mean）
@@ -918,7 +918,7 @@ migration 本身的倍数更大（400–500×），compute 分项的倍数约 50
 
 ### 16.1 当前 C2ST 的问题
 
-当前 `compare_strategies_v3.py` 的 C2ST 在 small R=50 下出现：
+已归档的 `_archive/chasing_model/scripts/compare_strategies_v3.py` 的 C2ST 在 small R=50 下出现：
 
 - `gpu_stencil` vs `rust_stencil`：accuracy≈0.18、AUC≈0.13、置换 p=1.0；
 - `stencil` 自比（25 vs 25）：accuracy≈0.32、AUC≈0.31、p=1.0；
@@ -1075,7 +1075,7 @@ migration 本身的倍数更大（400–500×），compute 分项的倍数约 50
     置换 p，对角线为 self-split 均值；颜色越深/数值越大表示分布越远）；
   - HTML 文案改为中文，并为两个指标写明“怎么看/说明了什么”；
   - timing 表新增 `total elapsed (s)`：每个策略整个 batch 的实际流逝时间（不是多 worker 时间之和）。
-- `compare_strategies_v3.py` 的旧 C2ST 函数保留给历史脚本，但当前 demo 不再调用。
+- 旧 C2ST 函数随 `compare_strategies_v3.py` 归档到 `_archive/chasing_model/scripts/`；当前 demo 不再调用。
 
 ### 18.2 HTML 结果
 

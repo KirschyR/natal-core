@@ -1,7 +1,7 @@
 """Full-model demo: CPU CSR, CuPy stencil, and Rust CUDA stencil.
 
-Runs the same three-type RSA hex population as ``compare_strategies_v3.py``
-and swaps only the migration backend:
+Runs the same three-type RSA hex population as ``model_core.py`` and swaps
+only the migration backend:
 
 * ``cpu``         -- NumPy mirror of natal's continuous CSR;
 * ``gpu_stencil`` -- the same two-pass stencil via CuPy RawKernel;
@@ -30,10 +30,12 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
-import compare_strategies_v3 as v3  # noqa: E402
 import consistency_metrics as consistency  # noqa: E402
 import direct_stencil_migration as stencil  # noqa: E402
+import hex_plotting as plotting  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
+import migration_reference as reference  # noqa: E402
+import model_core as core  # noqa: E402
 import numpy as np  # noqa: E402
 
 HERE = Path(__file__).resolve().parent.parent
@@ -79,12 +81,12 @@ def stencil_migrate_data(
 ) -> None:
     """Migrate the adult planes of one full-model state with the stencil."""
     rows, cols = data.shape[-2:]
-    planes = data[:, :, v3.NEW_ADULT_AGE :].reshape(-1, rows * cols)
+    planes = data[:, :, core.NEW_ADULT_AGE :].reshape(-1, rows * cols)
     migrated, _ = stencil.stencil_migrate_planes(
         planes, rows, cols, kernel, rate, seed, tick
     )
-    data[:, :, v3.NEW_ADULT_AGE :] = migrated.reshape(
-        data.shape[0], data.shape[1], data.shape[2] - v3.NEW_ADULT_AGE, rows, cols
+    data[:, :, core.NEW_ADULT_AGE :] = migrated.reshape(
+        data.shape[0], data.shape[1], data.shape[2] - core.NEW_ADULT_AGE, rows, cols
     )
 
 
@@ -105,8 +107,8 @@ def stencil_migrate_data_gpu(
 ) -> dict[str, float]:
     """Migrate adult planes with the CuPy CUDA stencil and time the transfers."""
     rows, cols = data.shape[-2:]
-    n_planes = data.shape[0] * data.shape[1] * (data.shape[2] - v3.NEW_ADULT_AGE)
-    planes = data[:, :, v3.NEW_ADULT_AGE :].reshape(n_planes, rows * cols)
+    n_planes = data.shape[0] * data.shape[1] * (data.shape[2] - core.NEW_ADULT_AGE)
+    planes = data[:, :, core.NEW_ADULT_AGE :].reshape(n_planes, rows * cols)
     migrator = _cupy_migrator(rows, cols, n_planes, kernel)
     t0 = time.perf_counter()
     migrator.upload(planes)
@@ -115,8 +117,8 @@ def stencil_migrate_data_gpu(
     t2 = time.perf_counter()
     migrated = migrator.download()
     t3 = time.perf_counter()
-    data[:, :, v3.NEW_ADULT_AGE :] = migrated.astype(np.float64).reshape(
-        data.shape[0], data.shape[1], data.shape[2] - v3.NEW_ADULT_AGE, rows, cols
+    data[:, :, core.NEW_ADULT_AGE :] = migrated.astype(np.float64).reshape(
+        data.shape[0], data.shape[1], data.shape[2] - core.NEW_ADULT_AGE, rows, cols
     )
     return {
         "transfer_in": t1 - t0,
@@ -157,8 +159,8 @@ def stencil_migrate_data_rust(
 ) -> dict[str, float]:
     """Migrate adult planes with the Rust cdylib stencil and time the transfers."""
     rows, cols = data.shape[-2:]
-    n_planes = data.shape[0] * data.shape[1] * (data.shape[2] - v3.NEW_ADULT_AGE)
-    planes = data[:, :, v3.NEW_ADULT_AGE :].reshape(n_planes, rows * cols)
+    n_planes = data.shape[0] * data.shape[1] * (data.shape[2] - core.NEW_ADULT_AGE)
+    planes = data[:, :, core.NEW_ADULT_AGE :].reshape(n_planes, rows * cols)
     migrator = _rust_migrator(rows, cols, n_planes, kernel)
     t0 = time.perf_counter()
     migrator.upload(planes)
@@ -167,8 +169,8 @@ def stencil_migrate_data_rust(
     t2 = time.perf_counter()
     migrated = migrator.download()
     t3 = time.perf_counter()
-    data[:, :, v3.NEW_ADULT_AGE :] = migrated.astype(np.float64).reshape(
-        data.shape[0], data.shape[1], data.shape[2] - v3.NEW_ADULT_AGE, rows, cols
+    data[:, :, core.NEW_ADULT_AGE :] = migrated.astype(np.float64).reshape(
+        data.shape[0], data.shape[1], data.shape[2] - core.NEW_ADULT_AGE, rows, cols
     )
     return {
         "transfer_in": t1 - t0,
@@ -194,13 +196,13 @@ def run_replicate(
     rng_mig = np.random.default_rng(seed + 100000)
     scale = float(cfg.get("scale", 1.0))
     rate = float(cfg.get("migration_rate", 0.5))
-    density_ref = v3.DENSITY_REF * scale
-    data = v3.initial_state(rows, cols, v3.RELEASE_RADIUS, v3.RELEASE_MULTIPLE, scale)
+    density_ref = core.DENSITY_REF * scale
+    data = core.initial_state(rows, cols, core.RELEASE_RADIUS, core.RELEASE_MULTIPLE, scale)
     ticks = cfg["ticks"]
     drive = np.zeros((ticks + 1, len(selected)))
     non_egg = np.zeros_like(drive)
     juvenile = np.zeros_like(drive)
-    coverage = np.zeros((ticks + 1, len(v3.COVERS)))
+    coverage = np.zeros((ticks + 1, len(core.COVERS)))
     front = np.zeros(ticks + 1)
     total = np.zeros(ticks + 1)
     fields = np.zeros((ticks + 1, rows, cols))
@@ -210,7 +212,7 @@ def run_replicate(
     transfer_out_seconds = 0.0
 
     def capture(t: int) -> None:
-        rec = v3.record(data, selected)
+        rec = core.record(data, selected)
         drive[t] = rec["drive"]
         non_egg[t] = rec["non_egg"]
         juvenile[t] = rec["juvenile"]
@@ -221,13 +223,13 @@ def run_replicate(
 
     capture(0)
     for t in range(1, ticks + 1):
-        newborns = v3.reproduction(data, tensor, rng_life)
-        v3.event_r(data, newborns, rng_life)
-        v3.event_s(data, density_ref, rng_life)
-        v3.event_a(data)
+        newborns = core.reproduction(data, tensor, rng_life)
+        core.event_r(data, newborns, rng_life)
+        core.event_s(data, density_ref, rng_life)
+        core.event_a(data)
         t0 = time.perf_counter()
         if strategy == "cpu":
-            v3.cpu_migrate(data, csr, rate, rng_mig)
+            core.cpu_migrate(data, csr, rate, rng_mig)
             elapsed = time.perf_counter() - t0
             migration_seconds += elapsed
             compute_seconds += elapsed
@@ -539,10 +541,10 @@ def run_config(
 ) -> dict:
     """Run one playground configuration and write its artifacts."""
     rows = cols = cfg["arena"]
-    kernel = v3.hex_gaussian(cfg["kernel_size"], cfg["avd"])
-    csr = v3.build_csr(rows, cols, kernel) if "cpu" in methods else None
-    tensor = v3.homing_tensor()
-    selected = v3.select_demes(rows, cols)
+    kernel = reference.hex_gaussian(cfg["kernel_size"], cfg["avd"])
+    csr = reference.build_csr(rows, cols, kernel) if "cpu" in methods else None
+    tensor = core.homing_tensor()
+    selected = core.select_demes(rows, cols)
     per_strategy: dict[str, dict[str, np.ndarray]] = {}
     timing: dict[str, dict] = {}
     operator_payload = (
@@ -551,7 +553,7 @@ def run_config(
     operator_data = (
         operator_payload.get("configs", {}).get(cfg["name"]) if operator_payload else None
     )
-    n_planes = v3.Z * v3.S * (v3.A - v3.NEW_ADULT_AGE)
+    n_planes = core.Z * core.S * (core.A - core.NEW_ADULT_AGE)
     if "gpu_stencil" in methods or "rust_stencil" in methods:
         _gpu_warmup(rows, cols, n_planes, kernel, methods)
     for strategy in methods:
@@ -623,15 +625,23 @@ def run_config(
     out_dir = RESULTS / cfg["name"]
     out_dir.mkdir(parents=True, exist_ok=True)
     line_png = out_dir / "selected_demes.png"
-    v3.DISPLAY = methods
-    v3.COLORS = COLORS
-    v3.line_plot(mean, std, cfg["ticks"], selected, line_png)
+    plotting.line_plot(
+        mean,
+        std,
+        cfg["ticks"],
+        selected,
+        line_png,
+        methods=methods,
+        colors=COLORS,
+    )
 
     mean_fields = {
         strategy: per_strategy[strategy]["fields"][: min(5, cfg["reps"])].mean(axis=0)
         for strategy in methods
     }
-    frames = v3.render_frames(mean_fields, rows, cols, cfg["name"])
+    frames = plotting.render_frames(
+        mean_fields, rows, cols, cfg["name"], methods=methods
+    )
     ticks = [
         max(1, cfg["ticks"] // 4),
         cfg["ticks"] // 2,
@@ -710,7 +720,7 @@ def run_config(
                         else 0.0
                     ),
                 }
-                for i, threshold in enumerate(v3.COVERS)
+                for i, threshold in enumerate(core.COVERS)
             }
             for strategy in methods
         },

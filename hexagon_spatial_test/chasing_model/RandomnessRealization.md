@@ -770,7 +770,7 @@ $$
 - \(R=100\)；特征见 D.2；逻辑回归 \(\lambda=10^{-2}\)；\(K=5\)，\(C=5\)；\(B=20\)；对角线 self-split。
 - 结果（\(\mathrm{Acc}/\mathrm{AUC}\)）：**M2 vs CPU** small \(0.581/0.618\)、large \(0.591/0.604\)；**M0 vs CPU** small \(0.773/0.848\)、large \(0.920/0.974\)；\(p_{\mathrm{perm}}=0.048\)（置换下限）。
 - 解读：M2 与 CPU 的效应量接近不可分边界；M0 因方差结构偏低而明显可分。是否「生物学可合并」仍取决于下游 chasing 指标的等价检验。
-- 代码：`scripts/compare_strategies_v3.py` 的 `_feature_matrix`、`_fit_logreg`、`_cv_scores`、`_c2st_pair`、`_c2st_matrices`、`_plot_c2st`。
+- 代码：已归档的 `_archive/chasing_model/scripts/compare_strategies_v3.py` 中的 `_feature_matrix`、`_fit_logreg`、`_cv_scores`、`_c2st_pair`、`_c2st_matrices`、`_plot_c2st`。
 
 ---
 
@@ -1043,10 +1043,10 @@ p = (1 + Σ_b I(D^(b) ≥ D_obs)) / (B + 1)
 - `compare_stencil_demo.py`：
   - 移除 C2ST 调用；
   - 读取算子级 JSON（若存在）和 `series.npz`，生成新的 HTML 表/矩阵。
-- `compare_strategies_v3.py`：
-  - 先审计调用者（`compare_rate05.py` 等）是否依赖 C2ST 结果；
-  - 若只服务于旧 demo，可保留旧 C2ST 函数但不再由新 demo 调用；若确认无调用者，再删除，
-    避免破坏历史归档脚本。
+- 旧 `compare_strategies_v3.py` 已归档到 `_archive/chasing_model/scripts/`；其 C2ST 函数只保留在
+  归档中，不再由当前 demo 调用。
+- 当前复用模块：`model_core.py`（生命周期/采样/记录）、`migration_reference.py`（CSR 参考/核/lag）、
+  `hex_plotting.py`（热图与曲线）。
 - 不新增 compare 脚本；HTML 仍由 `compare_stencil_demo.py` 生成。
 
 ### F.5 单元测试与验证
@@ -1087,7 +1087,7 @@ p = (1 + Σ_b I(D^(b) ≥ D_obs)) / (B + 1)
 1. 新增 `consistency_metrics.py` + 合成数据单元测试。
 2. 扩展算子级 runner，产出四后端 vs cpu 的 JSON。
 3. 修改 `compare_stencil_demo.py`：移除 C2ST 面板，接入算子汇总表 + Energy/MMD 矩阵。
-4. 审计 `compare_strategies_v3.py` 的 C2ST 调用者，按需保留/移除。
+4. 旧 `compare_strategies_v3.py` 已归档；审计归档脚本的 C2ST 调用者即可，不再影响活动代码。
 5. 用现有 small `series.npz` 生成新 HTML；large 走 R<30 门控。
 6. `ruff`/`py_compile`、数值格式检查；汇报结果与残余风险。
 

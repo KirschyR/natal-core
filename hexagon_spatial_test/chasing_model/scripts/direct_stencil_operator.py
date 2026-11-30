@@ -20,8 +20,8 @@ import json
 import time
 from pathlib import Path
 
-import compare_migration_models as reference
 import direct_stencil_migration as stencil
+import migration_reference as reference
 import numpy as np
 
 HERE = Path(__file__).resolve().parent.parent

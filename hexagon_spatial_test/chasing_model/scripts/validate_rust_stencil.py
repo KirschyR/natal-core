@@ -12,10 +12,10 @@ import json
 import time
 from pathlib import Path
 
-import compare_migration_models as reference
 import direct_stencil_migration as cpu_stencil
 import direct_stencil_migration_torch as torch_stencil
 import gpu_stencil_rs
+import migration_reference as reference
 import numpy as np
 import torch
 from direct_stencil_operator import _summary

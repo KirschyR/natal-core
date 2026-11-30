@@ -106,10 +106,11 @@ HTML 输出：`results/html/chasing_<name>.html`。
 
 ### 2.4 复用、不改动
 
-- 复用 `compare_strategies_v3.py`：`_v_poisson`、`_v_binomial`、`_v_multinomial`、`event_s`、
-  `event_a`、`hex_gaussian`、`select_demes`、`render_frames`。
+- 复用 `model_core.py`：生命周期、`homing_tensor`、内部采样器、`select_demes`、`record`。
+- 复用 `migration_reference.py`：`hex_gaussian`、`build_csr`、`cpu_stochastic`、`lag_covariance`。
+- 复用 `hex_plotting.py`：`render_frames`、`line_plot`。
 - 不改 `compare_stencil_demo.py`、CuPy/Rust 迁移内核、CPU CSR 语义、natal 产品代码。
-- 旧 C2ST 函数保留在 `compare_strategies_v3.py` 供历史脚本，不删除。
+- 旧 `compare_strategies_v3.py` 与 C2ST 已归档到 `_archive/chasing_model/scripts/`，不再作为活动依赖。
 
 ## 3. 指标与判据
 

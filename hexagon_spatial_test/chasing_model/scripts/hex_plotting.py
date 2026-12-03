@@ -57,13 +57,19 @@ def render_frames(
     cols: int,
     title: str,
     methods: tuple[str, ...] | None = None,
+    cbar_label: str = "mean dd fraction",
+    tick_labels: list[int] | None = None,
 ) -> list[str]:
     """Return base64 PNG frames for the per-tick mean fields."""
     methods = tuple(mean_fields) if methods is None else tuple(methods)
+    n_frames = next(iter(mean_fields.values())).shape[0]
+    labels = list(range(n_frames)) if tick_labels is None else list(tick_labels)
+    if len(labels) != n_frames:
+        raise ValueError("tick_labels must match the number of frames")
     vertices, bounds = _hex_geometry(rows, cols)
     xmin, xmax, ymin, ymax = bounds
     frames: list[str] = []
-    for t in range(next(iter(mean_fields.values())).shape[0]):
+    for index, tick in enumerate(labels):
         fig, axes = plt.subplots(
             1, len(methods), figsize=(5.0 * len(methods), 4.8), dpi=90
         )
@@ -71,7 +77,7 @@ def render_frames(
         for ax, strategy in zip(axes_list, methods):
             coll = PolyCollection(
                 vertices,
-                array=mean_fields[strategy][t].ravel(),
+                array=mean_fields[strategy][index].ravel(),
                 cmap="viridis",
                 clim=(0.0, 1.0),
                 rasterized=True,
@@ -87,9 +93,9 @@ def render_frames(
             ax=list(axes_list),
             fraction=0.03,
             pad=0.03,
-            label="mean dd fraction",
+            label=cbar_label,
         )
-        fig.suptitle(f"{title}\ntick = {t}", fontsize=9)
+        fig.suptitle(f"{title}\ntick = {tick}", fontsize=9)
         buf = io.BytesIO()
         fig.savefig(buf, format="png", bbox_inches="tight")
         plt.close(fig)

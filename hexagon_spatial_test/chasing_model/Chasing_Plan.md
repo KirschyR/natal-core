@@ -23,19 +23,19 @@
 | 随机性 | **先做连续采样**：沿用现有 Beta/Gamma/Poisson/多项连续采样；暂不切换到离散/个体随机 |
 | 生活史 | **保持 natal 的 1 tick R-S-A**；不引入 generation mode，不改 tick 语义 |
 | S1 场地 | **61×61** |
-| 核 | **`kernel_size=11 / avd=1.5`**（大核） |
+| 核 | **`kernel_size=11 / avd=3`**（大核） |
 | 迁移后端 | **`python_based` + `rust_based`**：分别对应 CuPy `gpu_stencil` 与 Rust `rust_stencil` |
 | 一致性检验 | **本轮不做**：不比较两个 GPU 后端的分布/矩/Energy/MMD/C2ST |
-| HTML | **仅时间滑块 hex 热图**；由独立 `scripts/chasing_html.py` 生成，不复用一致性 demo |
-| 代码承载 | 新建 `scripts/run_chasing.py`、`scripts/chasing_html.py`（配套 `scripts/chasing_model.py`），不改现有迁移对照 demo |
+| HTML | **仅时间滑块 hex 热图**；由独立 `scripts/chasing_test.py` 生成，不复用一致性 demo |
+| 代码承载 | 新建 `scripts/chasing_test.py`（单脚本：抑制模型、运行、热图、计时），不改现有迁移对照 demo |
 
 ## 1. 模型口径（首轮默认值）
 
 | 项 | 首轮默认 | 说明 |
 |---|---|---|
 | 空间 | 61×61 hex，`wrap=False` | 非周期边界，越界丢弃并按 `Z_s` 重归一化 |
-| 迁移 | `migration_rate=0.5`，`python_based` + `rust_based` | 分别用 CuPy `gpu_stencil` 与 Rust `rust_stencil`；不跑 CPU CSR |
-| 核 | **`kernel_size=11 / avd=1.5`** | 首轮锁定大核；S2 如需再扩展其他核 |
+| 迁移 | `migration_rate=1.0`，`python_based` + `rust_based` | 分别用 CuPy `gpu_stencil` 与 Rust `rust_stencil`；不跑 CPU CSR |
+| 核 | **`kernel_size=11 / avd=3`** | 首轮锁定大核；S2 如需再扩展其他核 |
 | 基因型 | `WW / WD / DD` | `WW=0`、`WD=1`、`DD=2` |
 | 驱动张量 | homing drive 抑制型，3 型张量 | `dc`、适合度等具体参数待用户通知 |
 | 雌性生育力 | `[1, 1, 0]` | DD 雌性不育；WD 适合度代价待通知 |
@@ -43,7 +43,7 @@
 | 生存/老化 | 沿用现有 2 幼 + 5 雄 + 8 雌 | R-S-A 顺序与现有 demo 一致 |
 | 初始态 | 纯 WT 平衡年龄结构 | 年龄 0 初始为 0，靠 burn-in 建立平衡 |
 | burn-in | **20 ticks 纯 WT** | 到平衡后再释放；S2 可扫 10/20/50 |
-| 释放 | 中心圆释放 **双性 WD** | 首轮半径 3、倍数 0.5；释放到 `NEW_ADULT_AGE` |
+| 释放 | 中心圆释放 **双性 WD** | 释放量为平衡非卵总量的 1%，半径 3；释放到 `NEW_ADULT_AGE` |
 | scale | 先 10 | 扫 1/10/100；`scale=100` 相对噪声小，chasing 可能弱 |
 | 时长 | **释放后 500 ticks** | 单次运行；S2 可扫 200/500/1000 |
 | 重复 | **R=1（单次）** | 只出热图，不做统计；不进行大规模重复 |
@@ -86,22 +86,20 @@
 
 ```text
 hexagon_spatial_test/chasing_model/scripts/
-├── chasing_model.py      # 抑制模型、burn-in/释放、迁移封装、记录
-├── run_chasing.py        # CLI、replicate 循环、series/data 输出
-└── chasing_html.py       # 独立 HTML：仅时间滑块 hex 热图
+└── chasing_test.py       # 单脚本：抑制模型、burn-in/释放、双后端运行、热图、计时
 
 hexagon_spatial_test/chasing_model/tests/
-└── test_chasing_model.py # 模型/守恒/复现性/HTML smoke 测试
+└── test_chasing_model.py # 模型/守恒/复现性/HTML smoke 测试（后续补充）
 
 hexagon_spatial_test/chasing_model/results/
-└── chasing/<name>/       # series.npz 等；HTML 放 results/html/
+└── chasing_test/<name>/  # summary.json；HTML 放 results/html/
 ```
 
-HTML 输出：`results/html/chasing_<name>.html`，由 `chasing_html.py` 独立生成。
+HTML 输出：`results/html/chasing_test.html`（或 `chasing_test_<name>.html`），由 `chasing_test.py` 独立生成。
 
-> `chasing_html.py` 不调用 `compare_stencil_demo.py` / `consistency_metrics.py` 的 HTML 与一致性面板。
+> `chasing_test.py` 不调用 `compare_stencil_demo.py` / `consistency_metrics.py` 的 HTML 与一致性面板。
 
-### 2.2 `chasing_model.py` 主要内容
+### 2.2 `chasing_test.py` 主要内容（后续可拆 `chasing_model.py`）
 
 - `suppression_tensor(dc)`：3 型 homing 张量；优先读取缓存 `.npy`。
 - `initial_state_wt(...)`：纯 WT 平衡年龄结构。
@@ -113,19 +111,19 @@ HTML 输出：`results/html/chasing_<name>.html`，由 `chasing_html.py` 独立�
 - `record_chasing(...)`：WW/WD/DD、carrier、总非卵量、per-deme 频率（供热图）。
 - `classify_outcome(...)`：后续可选，不在本轮 HTML 使用。
 
-### 2.3 `run_chasing.py` CLI（草案）
+### 2.3 `chasing_test.py` CLI
 
 ```text
---name --reps --ticks --arena --kernel-size --avd --scale
---dc --wd-cost --release-radius --release-multiple --burn-in
---strategies python_based,rust_based --sweep s1|s2 --seeds ...
+--name --ticks --arena --kernel-size --avd --rate --scale
+--dc --release-radius --release-fraction --burn-in
+--strategies python_based,rust_based --frame-stride
 ```
 
 - `python_based` = CuPy `gpu_stencil`；`rust_based` = Rust `rust_stencil`。
 - 两个后端各自产生轨迹/热图；**不做两者之间的一致性检验**。
 - GPU 策略顺序执行，不做多 worker CUDA。
-- 每个 replicate 记录 wall/migration、H2D/compute/D2H（可选，仅性能观察）。
-- 支持单配置 S1 与参数网格 S2。
+- 每个后端记录 wall/migration、H2D/compute/D2H，并在 HTML 中汇总。
+- 单次运行；`--frame-stride` 控制热图帧采样间隔。
 
 ### 2.4 复用、不改动
 
@@ -134,7 +132,7 @@ HTML 输出：`results/html/chasing_<name>.html`，由 `chasing_html.py` 独立�
 - 复用 `hex_plotting.py`：`render_frames`（`line_plot` 可选）。
 - 不改 `compare_stencil_demo.py`、CuPy/Rust 迁移内核、CPU CSR 语义、natal 产品代码。
 - 旧 `compare_strategies_v3.py` 与 C2ST 已归档到 `_archive/chasing_model/scripts/`，不再作为活动依赖。
-- `chasing_html.py` 独立实现时间滑块热图；不复用一致性检验脚本、算子表、Energy/MMD 面板。
+- `chasing_test.py` 独立实现时间滑块热图；不复用一致性检验脚本、算子表、Energy/MMD 面板。
 
 ## 3. 输出与暂不做
 
@@ -142,7 +140,7 @@ HTML 输出：`results/html/chasing_<name>.html`，由 `chasing_html.py` 独立�
 
 - 每个 tick 生成一张 hex grid 热图；HTML 用可拖动时间轴/播放切换。
 - 每个 tick 并排展示 `python_based` 与 `rust_based` 两个后端的同一种场；首轮用 drive/carrier 频率。
-- HTML 由独立 `scripts/chasing_html.py` 生成；不复用一致性检验的 HTML/表格/热图。
+- HTML 由独立 `scripts/chasing_test.py` 生成；不复用一致性检验的 HTML/表格/热图。
 - 可选保存 `series.npz`（per-deme 频率、总量）供后续分析；本轮不画一致性图。
 
 ### 3.2 本轮不做
@@ -162,13 +160,13 @@ HTML 输出：`results/html/chasing_<name>.html`，由 `chasing_html.py` 独立�
 
 ### Phase 1 — 模型层
 
-- 新增 `chasing_model.py` 与单元测试。
-- 先不跑全模型；用小型状态验证生育力、释放、burn-in、守恒。
+- 当前实现集中在 `chasing_test.py`；先不跑全模型，用小型状态验证生育力、释放、burn-in、守恒。
+- 后续可把模型层拆成 `chasing_model.py`。
 
 ### Phase 2 — Runner 与 S1 pilot
 
-- 新增 `run_chasing.py` 和独立的 `chasing_html.py`。
-- 61×61、`k11/avd1.5`、burn-in=20 ticks、释放后 500 ticks、R=1、scale=10、release r=3/m=0.5。
+- `chasing_test.py` 负责运行与 HTML。
+- 61×61、`k11/avd=3`、`rate=1`、burn-in=20 ticks、释放后 500 ticks、R=1、scale=10、中心释放 1%（半径 3）。
 - `python_based` 与 `rust_based` 各跑一遍；只生成时间滑块热图，不做一致性检验。
 - 观察边界效应、总种群稳定性与热图形态。
 
@@ -180,7 +178,7 @@ HTML 输出：`results/html/chasing_<name>.html`，由 `chasing_html.py` 独立�
 
 ### Phase 4 — S2 参数扫描
 
-- 扫 `dc`、WD 雌性适合度代价、release 半径/倍数、scale、burn-in、场地。
+- 扫 `dc`、WD 雌性适合度代价、release 半径/释放比例、scale、burn-in、场地。
 - 仍以热图为主；统计判据后续需要时再加。
 - 找出 chasing 参数区域；不预设成功。
 
@@ -213,8 +211,8 @@ HTML 输出：`results/html/chasing_<name>.html`，由 `chasing_html.py` 独立�
 
 ### 5.3 产物
 
-- `results/html/chasing_<name>.html`：中文，仅时间滑块 hex 热图（两个后端面板）。
-- 可选 `results/chasing/<name>/series.npz`：per-deme 频率/总量，供后续分析。
+- `results/html/chasing_test.html`（或 `chasing_test_<name>.html`）：中文，仅时间滑块 hex 热图（两个后端面板）+ 计时表。
+- `results/chasing_test/summary.json`：配置、burn-in 时间、每个后端的计时与最终 carrier。
 - `EVALUATE.md` §50 交接；`PLAN.md` 里程碑同步。
 - **不产出**一致性 JSON/算子表/Energy/MMD 热图。
 
@@ -228,11 +226,12 @@ HTML 输出：`results/html/chasing_<name>.html`，由 `chasing_html.py` 独立�
 6. **性能**：61×61、500 ticks、R=1 在 Rust stencil 下预计可接受；仍需实测 H2D/compute/D2H。
 7. **统计**：本轮只展示热图，不做统计判据；后续需要时再启用重复与共存/前沿统计。
 8. **后端差异**：两个 GPU 后端本轮不做一致性检验，热图差异不作等价性结论。
+9. **当前试跑结果**：3 型无 r2、`dc=0.9405`、1% 释放时，carrier 先扩散到近固定后种群灭绝，未观察到 chasing；后续需调 `dc`/释放或引入 r2/个体随机再试。
 
 ## 7. 待确认
 
-1. homing drive 抑制型的 `dc`、适合度代价、释放量/释放时程等具体参数待用户通知。
-2. S1 的 `scale=10`、`release radius=3 / multiple=0.5` 是否按默认执行；`burn-in=20`、释放后 `500 ticks`、`R=1` 已确认。
+1. homing drive 抑制型的 `dc`、适合度代价、释放时程等具体参数待用户通知；当前脚本默认 `dc=0.9405`。
+2. S1 的 `scale=10`、`release radius=3 / fraction=0.01` 是否按当前默认执行；`burn-in=20`、释放后 `500 ticks`、`R=1` 已确认。
 3. 迁移是否保留中心权重：参考脚本用 `kernel_include_center=True`，当前 stencil 去中心；`rate=1` 时两者语义不同。
 
-> 以上确认后再进入实现；当前只创建本计划文件，不改其他文件。
+> 当前已创建 `chasing_test.py`；上述参数确认后再定稿。

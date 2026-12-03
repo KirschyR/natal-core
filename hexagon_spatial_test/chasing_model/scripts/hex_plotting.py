@@ -59,6 +59,9 @@ def render_frames(
     methods: tuple[str, ...] | None = None,
     cbar_label: str = "mean dd fraction",
     tick_labels: list[int] | None = None,
+    vmin: float = 0.0,
+    vmax: float = 1.0,
+    cmap: str = "viridis",
 ) -> list[str]:
     """Return base64 PNG frames for the per-tick mean fields."""
     methods = tuple(mean_fields) if methods is None else tuple(methods)
@@ -78,8 +81,8 @@ def render_frames(
             coll = PolyCollection(
                 vertices,
                 array=mean_fields[strategy][index].ravel(),
-                cmap="viridis",
-                clim=(0.0, 1.0),
+                cmap=cmap,
+                clim=(vmin, vmax),
                 rasterized=True,
             )
             ax.add_collection(coll)
@@ -89,7 +92,7 @@ def render_frames(
             ax.axis("off")
             ax.set_title(strategy)
         fig.colorbar(
-            ScalarMappable(norm=Normalize(0.0, 1.0), cmap="viridis"),
+            ScalarMappable(norm=Normalize(vmin, vmax), cmap=cmap),
             ax=list(axes_list),
             fraction=0.03,
             pad=0.03,

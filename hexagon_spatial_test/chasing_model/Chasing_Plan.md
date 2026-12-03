@@ -19,14 +19,14 @@
 
 | 决策项 | 结论 |
 |---|---|
-| 遗传模型 | **homing drive 抑制型**：`WW / WD / DD`；DD 雌性不育，WD 雌雄可育；无功能性抗性；具体驱动参数待通知 |
+| 遗传模型 | **homing drive 抑制型 + R2**：`WW/WD/W-R2/DD/D-R2/R2-R2`；无 W 的雌性不育；无 r1；具体驱动参数待通知 |
 | 随机性 | **先做连续采样**：沿用现有 Beta/Gamma/Poisson/多项连续采样；暂不切换到离散/个体随机 |
 | 生活史 | **保持 natal 的 1 tick R-S-A**；不引入 generation mode，不改 tick 语义 |
 | S1 场地 | **61×61** |
 | 核 | **`kernel_size=11 / avd=3`**（大核） |
 | 迁移后端 | **`python_based` + `rust_based`**：分别对应 CuPy `gpu_stencil` 与 Rust `rust_stencil` |
 | 一致性检验 | **本轮不做**：不比较两个 GPU 后端的分布/矩/Energy/MMD/C2ST |
-| HTML | **仅时间滑块 hex 热图**；由独立 `scripts/chasing_test.py` 生成，不复用一致性 demo |
+| HTML | **三组时间滑块 hex 热图**（carrier / WT log / total log）；由独立 `scripts/chasing_test.py` 生成，不复用一致性 demo |
 | 代码承载 | 新建 `scripts/chasing_test.py`（单脚本：抑制模型、运行、热图、计时），不改现有迁移对照 demo |
 
 ## 1. 模型口径（首轮默认值）
@@ -36,10 +36,10 @@
 | 空间 | 61×61 hex，`wrap=False` | 非周期边界，越界丢弃并按 `Z_s` 重归一化 |
 | 迁移 | `migration_rate=1.0`，`python_based` + `rust_based` | 分别用 CuPy `gpu_stencil` 与 Rust `rust_stencil`；不跑 CPU CSR |
 | 核 | **`kernel_size=11 / avd=3`** | 首轮锁定大核；S2 如需再扩展其他核 |
-| 基因型 | `WW / WD / DD` | `WW=0`、`WD=1`、`DD=2` |
-| 驱动张量 | homing drive 抑制型，3 型张量 | `dc`、适合度等具体参数待用户通知 |
-| 雌性生育力 | `[1, 1, 0]` | DD 雌性不育；WD 适合度代价待通知 |
-| 雄性生育力 | 全部为 1 | DD 雄正常可育 |
+| 基因型 | `WW/WD/W-R2/DD/D-R2/R2-R2` | 索引 0–5；R2 为非功能抗性 |
+| 驱动张量 | 6 型 homing 张量（含 R2） | 缓存 `homing_tensor_6type_wd_r2.npy`；具体驱动参数待通知 |
+| 雌性生育力 | `[1, 1, 1, 0, 0, 0]` | DD/D-R2/R2-R2 雌性不育；D 携带者有 0.95 适合度代价 |
+| 雄性生育力 | 全部可育 | D 携带者同样承受 0.95 适合度代价 |
 | 生存/老化 | 沿用现有 2 幼 + 5 雄 + 8 雌 | R-S-A 顺序与现有 demo 一致 |
 | 初始态 | 纯 WT 平衡年龄结构 | 年龄 0 初始为 0，靠 burn-in 建立平衡 |
 | burn-in | **20 ticks 纯 WT** | 到平衡后再释放；S2 可扫 10/20/50 |
@@ -51,10 +51,11 @@
 ### 1.1 抑制驱动的生命史
 
 - `WW`：野生型，雌雄均正常。
-- `WD`：杂合驱动，雌雄均正常可育；可设雌性适合度代价 `f`（具体值待通知）。
-- `DD`：纯合驱动，**雌性不育**；雄性正常可育。
-- 遗传张量与 homing modification 相同（杂合子生殖细胞同源定向修复拷贝驱动）；抑制与修饰的差别在
-  雌性生育力，而不是继承规则。
+- `WD`：杂合驱动，雌雄均可育；D 适合度代价按 `sqrt(0.95)`。
+- `W/R2`：带一个功能 WT，雌性可育；R2 无额外适合度代价。
+- `DD` / `D/R2` / `R2/R2`：**雌性不育**；雄性可育（D 携带者带适合度代价）。
+- 遗传张量含 R2 的生殖系/胚胎抗性生成；当前不含功能性抗性 r1。抑制与修饰的差别在雌性生育力，
+  而不是继承规则。
 
 ### 1.2 关键科学边界：连续采样的退化
 
@@ -78,7 +79,7 @@
   age_structured tick。
 - 迁移语义差异：该脚本用 `kernel_include_center=True` + `migration_rate=1.0`；当前 stencil
   去中心，`rate=1` 表示全部出境。两者不同，S1 前需明确是否保留中心权重。
-- 当前最小模型仍按用户口径：**不引入 generation mode、不需要 r2、评分暂缓**。
+- 当前最小模型：**不引入 generation mode、引入 R2（非功能抗性）、评分暂缓**。
 
 ## 2. 文件规划
 
@@ -101,14 +102,13 @@ HTML 输出：`results/html/chasing_test.html`（或 `chasing_test_<name>.html`�
 
 ### 2.2 `chasing_test.py` 主要内容（后续可拆 `chasing_model.py`）
 
-- `suppression_tensor(dc)`：3 型 homing 张量；优先读取缓存 `.npy`。
+- 6 型 homing 张量（含 R2）；优先读取缓存 `.npy`。
 - `initial_state_wt(...)`：纯 WT 平衡年龄结构。
-- `burn_in(...)`：只跑 WT 的 R-S-A-migration 到平衡。
-- `release_wd(...)`：中心圆释放双性 WD。
-- `reproduction_suppression(...)`：雌性按基因型生育力 `[1,1,0]`；其余复用现有连续采样器。
-- `migrate_rust(...)`：调用 `gpu_stencil_rs.GpuStencilMigrator`，拆分 H2D/compute/D2H。
-- `migrate_cupy(...)`：调用 `CuPyStencilMigrator`，对应 `python_based`。
-- `record_chasing(...)`：WW/WD/DD、carrier、总非卵量、per-deme 频率（供热图）。
+- `burn_in(...)`：只跑 WT 的 R-S-A 到平衡（不分世代）。
+- `release_wd(...)`：中心释放双性 WD，默认 1% 平衡非卵总量。
+- `reproduction_suppression(...)`：雌性 `[1,1,1,0,0,0]` + D 适合度；其余复用连续采样器。
+- `migrate_rust(...)` / `migrate_cupy(...)`：两个 GPU 后端，拆分 H2D/compute/D2H。
+- `record`：carrier、WT 个体数、总非卵量（供热图）。
 - `classify_outcome(...)`：后续可选，不在本轮 HTML 使用。
 
 ### 2.3 `chasing_test.py` CLI
@@ -136,12 +136,14 @@ HTML 输出：`results/html/chasing_test.html`（或 `chasing_test_<name>.html`�
 
 ## 3. 输出与暂不做
 
-### 3.1 当前唯一展示：时间滑块 hex 热图
+### 3.1 当前展示：三组时间滑块 hex 热图
 
-- 每个 tick 生成一张 hex grid 热图；HTML 用可拖动时间轴/播放切换。
-- 每个 tick 并排展示 `python_based` 与 `rust_based` 两个后端的同一种场；首轮用 drive/carrier 频率。
+- carrier 比例（Drive 携带：WD+DD+D/R2）。
+- WT 个体数量对数：`log10(1 + WW count)`。
+- 总非卵种群数量对数：`log10(1 + total)`。
+- 每组热图并排展示 `python_based` 与 `rust_based`；HTML 用同一时间轴/播放切换。
 - HTML 由独立 `scripts/chasing_test.py` 生成；不复用一致性检验的 HTML/表格/热图。
-- 可选保存 `series.npz`（per-deme 频率、总量）供后续分析；本轮不画一致性图。
+- 本轮不画一致性图。
 
 ### 3.2 本轮不做
 
@@ -167,7 +169,7 @@ HTML 输出：`results/html/chasing_test.html`（或 `chasing_test_<name>.html`�
 
 - `chasing_test.py` 负责运行与 HTML。
 - 61×61、`k11/avd=3`、`rate=1`、burn-in=20 ticks、释放后 500 ticks、R=1、scale=10、中心释放 1%（半径 3）。
-- `python_based` 与 `rust_based` 各跑一遍；只生成时间滑块热图，不做一致性检验。
+- `python_based` 与 `rust_based` 各跑一遍；生成 carrier/WT log/总种群 log 三组热图，不做一致性检验。
 - 观察边界效应、总种群稳定性与热图形态。
 
 ### Phase 3 — 正式 S1
@@ -192,13 +194,13 @@ HTML 输出：`results/html/chasing_test.html`（或 `chasing_test_<name>.html`�
 
 ### 5.1 测试
 
-- DD 雌性不育：只有 DD 雌 + 雄时不产卵；WW/WD 正常。
+- R2 抑制：`DD`、`D/R2`、`R2/R2` 雌性不育；`WW`、`WD`、`W/R2` 可育。
 - 双性 WD 释放：位置、数量、性别正确。
 - burn-in：总量与年龄结构稳定。
 - 迁移：守恒、非负、无 NaN/Inf。
 - 复现性：同 seed 两次运行逐位一致（两个后端分别检查）。
-- 张量：行和=1、无抗性维度、合理对称性。
-- HTML smoke：时间轴帧数 >0、两个后端面板齐全、可正常打开。
+- 张量：6×6×6、行和=1、含 R2 维度。
+- HTML smoke：三组热图帧数 >0、两个后端面板齐全、可正常打开。
 - 本轮不做后端间一致性检验。
 
 ### 5.2 风险分类
@@ -211,26 +213,27 @@ HTML 输出：`results/html/chasing_test.html`（或 `chasing_test_<name>.html`�
 
 ### 5.3 产物
 
-- `results/html/chasing_test.html`（或 `chasing_test_<name>.html`）：中文，仅时间滑块 hex 热图（两个后端面板）+ 计时表。
-- `results/chasing_test/summary.json`：配置、burn-in 时间、每个后端的计时与最终 carrier。
+- `results/html/chasing_test.html`（或 `chasing_test_<name>.html`）：三组时间滑块 hex 热图（carrier / WT log / total log，两个后端面板）+ 计时表。
+- `results/chasing_test/summary.json`：配置、burn-in 时间、每个后端的计时与最终 carrier/WT/总量。
+- `results/homing_tensor_6type_wd_r2.npy`：6 型后代张量缓存。
 - `EVALUATE.md` §50 交接；`PLAN.md` 里程碑同步。
 - **不产出**一致性 JSON/算子表/Energy/MMD 热图。
 
 ## 6. 风险与开放项
 
 1. **连续采样退化**：`N≤1` 无噪声、无灭绝；chasing 可能弱或不可见。若发生，先报负，再讨论离散/个体随机。
-2. **3 型 vs 5 型**：首轮 3 型不含抗性；论文抑制驱动有 5 型。若需要论文同构，需另立扩展。
+2. **R2 已引入、r1 未引入**：首轮是 WT/Drive/R2 的 6 基因型；论文还有功能性抗性 r1。若需要完整论文同构，再扩展 r1。
 3. **边界效应**：61×61 非周期边界可能成为 WT 残余区；需观察边界与中心区域差异。
 4. **scale 与噪声**：scale 太小会大量落入确定性分支；scale 太大则相对噪声小。需在 S2 扫描。
 5. **参数任意性**：release/burn-in/dc/fitness 首轮默认是探索性，不是论文唯一值。
 6. **性能**：61×61、500 ticks、R=1 在 Rust stencil 下预计可接受；仍需实测 H2D/compute/D2H。
 7. **统计**：本轮只展示热图，不做统计判据；后续需要时再启用重复与共存/前沿统计。
 8. **后端差异**：两个 GPU 后端本轮不做一致性检验，热图差异不作等价性结论。
-9. **当前试跑结果**：3 型无 r2、`dc=0.9405`、1% 释放时，carrier 先扩散到近固定后种群灭绝，未观察到 chasing；后续需调 `dc`/释放或引入 r2/个体随机再试。
+9. **当前试跑结果**：6 基因型（含 R2）、默认驱动参数、1% 释放时，carrier 仍先扩散到近固定后种群灭绝，未观察到 chasing；后续需调驱动效率/适合度/释放或考虑个体随机。
 
 ## 7. 待确认
 
-1. homing drive 抑制型的 `dc`、适合度代价、释放时程等具体参数待用户通知；当前脚本默认 `dc=0.9405`。
+1. homing drive 抑制型的 `dc`、适合度代价、释放时程等具体参数待用户通知；当前张量用 `drive_conversion=0.95`、germline/embryo resistance `0.05`、D 适合度 `0.95`。
 2. S1 的 `scale=10`、`release radius=3 / fraction=0.01` 是否按当前默认执行；`burn-in=20`、释放后 `500 ticks`、`R=1` 已确认。
 3. 迁移是否保留中心权重：参考脚本用 `kernel_include_center=True`，当前 stencil 去中心；`rate=1` 时两者语义不同。
 

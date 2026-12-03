@@ -26,7 +26,7 @@
 | 核 | **`kernel_size=11 / avd=3`**（大核） |
 | 迁移后端 | **`python_based` + `rust_based`**：分别对应 CuPy `gpu_stencil` 与 Rust `rust_stencil` |
 | 一致性检验 | **本轮不做**：不比较两个 GPU 后端的分布/矩/Energy/MMD/C2ST |
-| HTML | **三组时间滑块 hex 热图**（carrier / WT log / total log）；由独立 `scripts/chasing_test.py` 生成，不复用一致性 demo |
+| HTML | **四行时间滑块 hex 热图**（D 频率 / R2 频率 / WT log / total log）；由独立 `scripts/chasing_test.py` 生成，不复用一致性 demo |
 | 代码承载 | 新建 `scripts/chasing_test.py`（单脚本：抑制模型、运行、热图、计时），不改现有迁移对照 demo |
 
 ## 1. 模型口径（首轮默认值）
@@ -45,7 +45,7 @@
 | burn-in | **20 ticks 纯 WT** | 到平衡后再释放；S2 可扫 10/20/50 |
 | 释放 | 中心圆释放 **双性 WD** | 释放量为平衡非卵总量的 1%，半径 3；释放到 `NEW_ADULT_AGE` |
 | scale | 先 10 | 扫 1/10/100；`scale=100` 相对噪声小，chasing 可能弱 |
-| 时长 | **释放后 500 ticks** | 单次运行；S2 可扫 200/500/1000 |
+| 时长 | **释放后 250 ticks** | 单次运行；S2 可扫 100/250/500 |
 | 重复 | **R=1（单次）** | 只出热图，不做统计；不进行大规模重复 |
 
 ### 1.1 抑制驱动的生命史
@@ -108,7 +108,7 @@ HTML 输出：`results/html/chasing_test.html`（或 `chasing_test_<name>.html`�
 - `release_wd(...)`：中心释放双性 WD，默认 1% 平衡非卵总量。
 - `reproduction_suppression(...)`：雌性 `[1,1,1,0,0,0]` + D 适合度；其余复用连续采样器。
 - `migrate_rust(...)` / `migrate_cupy(...)`：两个 GPU 后端，拆分 H2D/compute/D2H。
-- `record`：carrier、WT 个体数、总非卵量（供热图）。
+- `record`：D 频率、R2 频率、WT 个体数、总非卵量（供热图）。
 - `classify_outcome(...)`：后续可选，不在本轮 HTML 使用。
 
 ### 2.3 `chasing_test.py` CLI
@@ -123,7 +123,7 @@ HTML 输出：`results/html/chasing_test.html`（或 `chasing_test_<name>.html`�
 - 两个后端各自产生轨迹/热图；**不做两者之间的一致性检验**。
 - GPU 策略顺序执行，不做多 worker CUDA。
 - 每个后端记录 wall/migration、H2D/compute/D2H，并在 HTML 中汇总。
-- 单次运行；`--frame-stride` 控制热图帧采样间隔。
+- 单次运行；默认 `--frame-stride 1`，时间轴按 1 tick 步进。
 
 ### 2.4 复用、不改动
 
@@ -136,12 +136,13 @@ HTML 输出：`results/html/chasing_test.html`（或 `chasing_test_<name>.html`�
 
 ## 3. 输出与暂不做
 
-### 3.1 当前展示：三组时间滑块 hex 热图
+### 3.1 当前展示：四行时间滑块 hex 热图
 
-- carrier 比例（Drive 携带：WD+DD+D/R2）。
-- WT 个体数量对数：`log10(1 + WW count)`。
-- 总非卵种群数量对数：`log10(1 + total)`。
-- 每组热图并排展示 `python_based` 与 `rust_based`；HTML 用同一时间轴/播放切换。
+- 第一行：D 等位基因频率。
+- 第二行：R2 等位基因频率。
+- 第三行：WT 个体数量对数 `log10(1 + WW count)`。
+- 第四行：总非卵种群数量对数 `log10(1 + total)`。
+- 每行并排展示 `python_based` 与 `rust_based`；HTML 用同一时间轴/播放切换。
 - HTML 由独立 `scripts/chasing_test.py` 生成；不复用一致性检验的 HTML/表格/热图。
 - 本轮不画一致性图。
 
@@ -168,8 +169,8 @@ HTML 输出：`results/html/chasing_test.html`（或 `chasing_test_<name>.html`�
 ### Phase 2 — Runner 与 S1 pilot
 
 - `chasing_test.py` 负责运行与 HTML。
-- 61×61、`k11/avd=3`、`rate=1`、burn-in=20 ticks、释放后 500 ticks、R=1、scale=10、中心释放 1%（半径 3）。
-- `python_based` 与 `rust_based` 各跑一遍；生成 carrier/WT log/总种群 log 三组热图，不做一致性检验。
+- 61×61、`k11/avd=3`、`rate=1`、burn-in=20 ticks、释放后 250 ticks、R=1、scale=10、中心释放 1%（半径 3）。
+- `python_based` 与 `rust_based` 各跑一遍；生成 D/R2/WT log/总种群 log 四行热图，不做一致性检验。
 - 观察边界效应、总种群稳定性与热图形态。
 
 ### Phase 3 — 正式 S1
@@ -200,7 +201,7 @@ HTML 输出：`results/html/chasing_test.html`（或 `chasing_test_<name>.html`�
 - 迁移：守恒、非负、无 NaN/Inf。
 - 复现性：同 seed 两次运行逐位一致（两个后端分别检查）。
 - 张量：6×6×6、行和=1、含 R2 维度。
-- HTML smoke：三组热图帧数 >0、两个后端面板齐全、可正常打开。
+- HTML smoke：四行热图帧数 >0、两个后端面板齐全、可正常打开。
 - 本轮不做后端间一致性检验。
 
 ### 5.2 风险分类
@@ -213,8 +214,8 @@ HTML 输出：`results/html/chasing_test.html`（或 `chasing_test_<name>.html`�
 
 ### 5.3 产物
 
-- `results/html/chasing_test.html`（或 `chasing_test_<name>.html`）：三组时间滑块 hex 热图（carrier / WT log / total log，两个后端面板）+ 计时表。
-- `results/chasing_test/summary.json`：配置、burn-in 时间、每个后端的计时与最终 carrier/WT/总量。
+- `results/html/chasing_test.html`（或 `chasing_test_<name>.html`）：四行时间滑块 hex 热图（D/R2/WT log/total log，两个后端面板）+ 计时表。
+- `results/chasing_test/summary.json`：配置、burn-in 时间、每个后端的计时与最终 D/R2/WT/总量。
 - `results/homing_tensor_6type_wd_r2.npy`：6 型后代张量缓存。
 - `EVALUATE.md` §50 交接；`PLAN.md` 里程碑同步。
 - **不产出**一致性 JSON/算子表/Energy/MMD 热图。
@@ -226,15 +227,15 @@ HTML 输出：`results/html/chasing_test.html`（或 `chasing_test_<name>.html`�
 3. **边界效应**：61×61 非周期边界可能成为 WT 残余区；需观察边界与中心区域差异。
 4. **scale 与噪声**：scale 太小会大量落入确定性分支；scale 太大则相对噪声小。需在 S2 扫描。
 5. **参数任意性**：release/burn-in/dc/fitness 首轮默认是探索性，不是论文唯一值。
-6. **性能**：61×61、500 ticks、R=1 在 Rust stencil 下预计可接受；仍需实测 H2D/compute/D2H。
+6. **性能**：61×61、250 ticks、R=1 在 Rust stencil 下预计可接受；仍需实测 H2D/compute/D2H。
 7. **统计**：本轮只展示热图，不做统计判据；后续需要时再启用重复与共存/前沿统计。
 8. **后端差异**：两个 GPU 后端本轮不做一致性检验，热图差异不作等价性结论。
-9. **当前试跑结果**：6 基因型（含 R2）、默认驱动参数、1% 释放时，carrier 仍先扩散到近固定后种群灭绝，未观察到 chasing；后续需调驱动效率/适合度/释放或考虑个体随机。
+9. **当前试跑结果**：6 基因型（含 R2）、默认驱动参数、1% 释放时，D 频率先升到近固定，随后种群灭绝（D/R2/WT/total 最终为 0），未观察到 chasing；后续需调驱动效率/适合度/释放或考虑个体随机。
 
 ## 7. 待确认
 
 1. homing drive 抑制型的 `dc`、适合度代价、释放时程等具体参数待用户通知；当前张量用 `drive_conversion=0.95`、germline/embryo resistance `0.05`、D 适合度 `0.95`。
-2. S1 的 `scale=10`、`release radius=3 / fraction=0.01` 是否按当前默认执行；`burn-in=20`、释放后 `500 ticks`、`R=1` 已确认。
+2. S1 的 `scale=10`、`release radius=3 / fraction=0.01` 是否按当前默认执行；`burn-in=20`、释放后 `250 ticks`、`R=1`、1 tick/帧已确认。
 3. 迁移是否保留中心权重：参考脚本用 `kernel_include_center=True`，当前 stencil 去中心；`rate=1` 时两者语义不同。
 
 > 当前已创建 `chasing_test.py`；上述参数确认后再定稿。

@@ -106,6 +106,77 @@ def render_frames(
     return frames
 
 
+def render_metric_grid_frames(
+    metric_fields: dict[str, dict[str, np.ndarray]],
+    rows: int,
+    cols: int,
+    title: str,
+    methods: tuple[str, ...],
+    metric_order: tuple[str, ...],
+    metric_labels: dict[str, str],
+    cmaps: dict[str, str],
+    ranges: dict[str, tuple[float, float]],
+    tick_labels: list[int] | None = None,
+    dpi: int = 60,
+    image_format: str = "jpeg",
+    quality: int = 80,
+) -> list[str]:
+    """Render one composite image per tick: metric rows x backend columns."""
+    n_frames = next(iter(metric_fields[metric_order[0]].values())).shape[0]
+    labels = list(range(n_frames)) if tick_labels is None else list(tick_labels)
+    if len(labels) != n_frames:
+        raise ValueError("tick_labels must match the number of frames")
+    vertices, bounds = _hex_geometry(rows, cols)
+    xmin, xmax, ymin, ymax = bounds
+    frames: list[str] = []
+    for index, tick in enumerate(labels):
+        fig, axes = plt.subplots(
+            len(metric_order),
+            len(methods),
+            figsize=(3.0 * len(methods), 2.8 * len(metric_order)),
+            dpi=dpi,
+            squeeze=False,
+        )
+        for row, metric in enumerate(metric_order):
+            vmin, vmax = ranges[metric]
+            cmap = cmaps[metric]
+            for col, method in enumerate(methods):
+                ax = axes[row, col]
+                coll = PolyCollection(
+                    vertices,
+                    array=metric_fields[metric][method][index].ravel(),
+                    cmap=cmap,
+                    clim=(vmin, vmax),
+                    rasterized=True,
+                )
+                ax.add_collection(coll)
+                ax.set_xlim(xmin - 0.8, xmax + 0.8)
+                ax.set_ylim(ymin - 0.8, ymax + 0.8)
+                ax.set_aspect("equal")
+                ax.set_xticks([])
+                ax.set_yticks([])
+                for spine in ax.spines.values():
+                    spine.set_visible(False)
+                if row == 0:
+                    ax.set_title(method, fontsize=9)
+                if col == 0:
+                    ax.set_ylabel(metric_labels[metric], fontsize=7)
+            fig.colorbar(
+                ScalarMappable(norm=Normalize(vmin, vmax), cmap=cmap),
+                ax=list(axes[row, :]),
+                fraction=0.03,
+                pad=0.02,
+            )
+        fig.suptitle(f"{title}\ntick = {tick}", fontsize=9)
+        fig.tight_layout(rect=(0.0, 0.0, 1.0, 0.96))
+        buf = io.BytesIO()
+        save_kwargs = {"pil_kwargs": {"quality": quality}} if image_format == "jpeg" else {}
+        fig.savefig(buf, format=image_format, bbox_inches="tight", **save_kwargs)
+        plt.close(fig)
+        frames.append(base64.b64encode(buf.getvalue()).decode("ascii"))
+    return frames
+
+
 def line_plot(
     mean: dict,
     std: dict,

@@ -8,9 +8,9 @@ alleles ``WT``, ``Drive`` and non-functional resistance ``R2``:
 * all males are fertile; D-bearing genotypes carry the drive fitness cost.
 
 The script runs ``python_based`` (CuPy) and ``rust_based`` (Rust) once each and
-renders three time-slider heatmaps: carrier fraction, log WT count and log total
-non-egg count.  It is independent of the consistency-check demo and does not
-compute any cross-backend statistics.
+renders four time-slider heatmaps: D allele frequency, R2 allele frequency,
+log WT count and log total non-egg count.  It is independent of the
+consistency-check demo and does not compute any cross-backend statistics.
 
 Run with the CuPy virtualenv and the Rust cdylib::
 
@@ -40,7 +40,6 @@ STRATEGIES = ("python_based", "rust_based")
 
 Z = 6
 WT, WD, WR2, DD, DR2, R2R2 = range(Z)
-CARRIER = (WD, DD, DR2)
 STERILE_FEMALE = (DD, DR2, R2R2)
 DRIVE_FITNESS = 0.95
 FITNESS = np.array([1.0, np.sqrt(DRIVE_FITNESS), 1.0, DRIVE_FITNESS, DRIVE_FITNESS, 1.0])
@@ -160,12 +159,26 @@ def _field_denominator(data: np.ndarray) -> np.ndarray:
     return data[:, :, 1:].sum(axis=(0, 1, 2))
 
 
-def _carrier_field(data: np.ndarray) -> np.ndarray:
-    carrier = data[list(CARRIER), :, 1:].sum(axis=(0, 1, 2))
+def _allele_frequency_field(
+    data: np.ndarray, weights: np.ndarray
+) -> np.ndarray:
+    counts = (data[:, :, 1:] * weights[:, None, None, None, None]).sum(
+        axis=(0, 1, 2)
+    )
     non_egg = _field_denominator(data)
     return np.divide(
-        carrier, non_egg, out=np.zeros_like(non_egg), where=non_egg > 0
+        counts, 2.0 * non_egg, out=np.zeros_like(non_egg), where=non_egg > 0
     )
+
+
+def _d_frequency_field(data: np.ndarray) -> np.ndarray:
+    weights = np.array([0.0, 1.0, 0.0, 2.0, 1.0, 0.0])
+    return _allele_frequency_field(data, weights)
+
+
+def _r2_frequency_field(data: np.ndarray) -> np.ndarray:
+    weights = np.array([0.0, 0.0, 1.0, 0.0, 1.0, 2.0])
+    return _allele_frequency_field(data, weights)
 
 
 def _wt_field(data: np.ndarray) -> np.ndarray:
@@ -257,10 +270,12 @@ def _run_backend(
     data = initial.copy()
     rng = np.random.default_rng(cfg["seed"])
     density_ref = core.DENSITY_REF * cfg["scale"]
-    carrier = np.zeros((cfg["ticks"] + 1, rows, cols))
-    wt = np.zeros_like(carrier)
-    total = np.zeros_like(carrier)
-    carrier[0] = _carrier_field(data)
+    d_freq = np.zeros((cfg["ticks"] + 1, rows, cols))
+    r2_freq = np.zeros_like(d_freq)
+    wt = np.zeros_like(d_freq)
+    total = np.zeros_like(d_freq)
+    d_freq[0] = _d_frequency_field(data)
+    r2_freq[0] = _r2_frequency_field(data)
     wt[0] = _wt_field(data)
     total[0] = _total_field(data)
     migration_seconds = 0.0
@@ -284,13 +299,14 @@ def _run_backend(
         transfer_in_seconds += parts["transfer_in"]
         compute_seconds += parts["compute"]
         transfer_out_seconds += parts["transfer_out"]
-        carrier[tick] = _carrier_field(data)
+        d_freq[tick] = _d_frequency_field(data)
+        r2_freq[tick] = _r2_frequency_field(data)
         wt[tick] = _wt_field(data)
         total[tick] = _total_field(data)
     wall_seconds = time.perf_counter() - loop_start
     total_elapsed = time.perf_counter() - start
     return (
-        {"carrier": carrier, "wt": wt, "total": total},
+        {"d_freq": d_freq, "r2_freq": r2_freq, "wt": wt, "total": total},
         {
             "wall_seconds": wall_seconds,
             "migration_seconds": migration_seconds,
@@ -304,9 +320,7 @@ def _run_backend(
 
 
 def _html(
-    carrier_frames: list[str],
-    wt_frames: list[str],
-    total_frames: list[str],
+    frames: list[str],
     frame_ticks: list[int],
     timing: dict[str, dict[str, float]],
     cfg: dict,
@@ -323,10 +337,7 @@ def _html(
         for strategy in STRATEGIES
         if strategy in timing
     )
-
-    def _js(frames: list[str]) -> str:
-        return ",".join(f'"{frame}"' for frame in frames)
-
+    frames_js = ",".join(f'"{frame}"' for frame in frames)
     ticks_js = ",".join(str(tick) for tick in frame_ticks)
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>{title}</title>
@@ -344,31 +355,19 @@ in/compute/out 为 H2D/计算/D2H；总实际耗时包含 migrator 创建与 war
 <p>配置：{cfg['arena']}×{cfg['arena']}，k{cfg['kernel_size']}/avd={cfg['avd']:g}，
 rate={cfg['rate']:g}，scale={cfg['scale']:g}，burn-in={cfg['burn_in']} ticks，
 释放后 {cfg['ticks']} ticks，R=1，3 等位基因（WT/Drive/R2），
-释放量={cfg['release_fraction']:.2%}（平衡非卵总量，中心半径 {cfg['release_radius']:g}）。</p>
+释放量={cfg['release_fraction']:.2%}（平衡非卵总量，中心半径 {cfg['release_radius']:g}）。
+每行：D 频率、R2 频率、WT 个体数 log10、总非卵数 log10；列为两个后端。</p>
 <div id="bar"><button id="play">播放</button>
-<input id="slider" type="range" min="0" max="{len(frame_ticks) - 1}" value="0">
+<input id="slider" type="range" min="0" max="{len(frames) - 1}" value="0">
 <span id="lbl">tick {frame_ticks[0]}</span></div>
-<h4>carrier（Drive 携带：WD+DD+D/R2）比例</h4>
-<img id="carrier" src="data:image/png;base64,{carrier_frames[0]}">
-<h4>WT 个体数量（log10(1 + WW count)）</h4>
-<img id="wt" src="data:image/png;base64,{wt_frames[0]}">
-<h4>总非卵种群数量（log10(1 + total)）</h4>
-<img id="total" src="data:image/png;base64,{total_frames[0]}">
+<img id="frame" src="data:image/jpeg;base64,{frames[0]}">
 <script>
-const carrierFrames=[{_js(carrier_frames)}];
-const wtFrames=[{_js(wt_frames)}];
-const totalFrames=[{_js(total_frames)}];
+const frames=[{frames_js}];
 const frameTicks=[{ticks_js}];let i=0,timer=null;
-const carrierImg=document.getElementById('carrier');
-const wtImg=document.getElementById('wt');
-const totalImg=document.getElementById('total');
-const sl=document.getElementById('slider'),lbl=document.getElementById('lbl');
-function show(k){{i=k;carrierImg.src='data:image/png;base64,'+carrierFrames[i];
-wtImg.src='data:image/png;base64,'+wtFrames[i];
-totalImg.src='data:image/png;base64,'+totalFrames[i];
-sl.value=i;lbl.textContent='tick '+frameTicks[i];}}
+const img=document.getElementById('frame'),sl=document.getElementById('slider'),lbl=document.getElementById('lbl');
+function show(k){{i=k;img.src='data:image/jpeg;base64,'+frames[i];sl.value=i;lbl.textContent='tick '+frameTicks[i];}}
 sl.oninput=()=>show(+sl.value);
-document.getElementById('play').onclick=function(){{if(timer){{clearInterval(timer);timer=null;this.textContent='播放';}}else{{this.textContent='暂停';timer=setInterval(()=>show((i+1)%carrierFrames.length),300);}}}};
+document.getElementById('play').onclick=function(){{if(timer){{clearInterval(timer);timer=null;this.textContent='播放';}}else{{this.textContent='暂停';timer=setInterval(()=>show((i+1)%frames.length),300);}}}};
 </script></body></html>"""
 
 
@@ -389,11 +388,11 @@ def main() -> int:
     parser.add_argument("--rate", type=float, default=1.0)
     parser.add_argument("--scale", type=float, default=10.0)
     parser.add_argument("--burn-in", type=int, default=20)
-    parser.add_argument("--ticks", type=int, default=500)
+    parser.add_argument("--ticks", type=int, default=250)
     parser.add_argument("--release-radius", type=float, default=3.0)
     parser.add_argument("--release-fraction", type=float, default=0.01)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--frame-stride", type=int, default=10)
+    parser.add_argument("--frame-stride", type=int, default=1)
     parser.add_argument("--strategies", default="python_based,rust_based")
     args = parser.parse_args()
 
@@ -439,8 +438,11 @@ def main() -> int:
     if frame_indices[-1] != cfg["ticks"]:
         frame_indices.append(cfg["ticks"])
 
-    carrier_fields = {
-        strategy: fields[strategy]["carrier"][frame_indices] for strategy in strategies
+    d_freq_fields = {
+        strategy: fields[strategy]["d_freq"][frame_indices] for strategy in strategies
+    }
+    r2_freq_fields = {
+        strategy: fields[strategy]["r2_freq"][frame_indices] for strategy in strategies
     }
     wt_log_fields = {
         strategy: np.log10(1.0 + fields[strategy]["wt"][frame_indices])
@@ -455,41 +457,39 @@ def main() -> int:
     max_wt = max(max_wt, 1e-6)
     max_total = max(max_total, 1e-6)
 
-    carrier_frames = plotting.render_frames(
-        carrier_fields,
+    metric_fields = {
+        "d_freq": d_freq_fields,
+        "r2_freq": r2_freq_fields,
+        "wt_log": wt_log_fields,
+        "total_log": total_log_fields,
+    }
+    frames = plotting.render_metric_grid_frames(
+        metric_fields,
         rows,
         cols,
-        f"carrier fraction: {cfg['name']}",
+        f"chasing: {cfg['name']}",
         methods=strategies,
-        cbar_label="carrier fraction",
+        metric_order=("d_freq", "r2_freq", "wt_log", "total_log"),
+        metric_labels={
+            "d_freq": "D frequency",
+            "r2_freq": "R2 frequency",
+            "wt_log": "log10(1 + WT count)",
+            "total_log": "log10(1 + total non-egg)",
+        },
+        cmaps={
+            "d_freq": "viridis",
+            "r2_freq": "viridis",
+            "wt_log": "magma",
+            "total_log": "magma",
+        },
+        ranges={
+            "d_freq": (0.0, 1.0),
+            "r2_freq": (0.0, 1.0),
+            "wt_log": (0.0, max_wt),
+            "total_log": (0.0, max_total),
+        },
         tick_labels=frame_indices,
-        vmin=0.0,
-        vmax=1.0,
-        cmap="viridis",
-    )
-    wt_frames = plotting.render_frames(
-        wt_log_fields,
-        rows,
-        cols,
-        f"WT count (log10): {cfg['name']}",
-        methods=strategies,
-        cbar_label="log10(1 + WT count)",
-        tick_labels=frame_indices,
-        vmin=0.0,
-        vmax=max_wt,
-        cmap="magma",
-    )
-    total_frames = plotting.render_frames(
-        total_log_fields,
-        rows,
-        cols,
-        f"total population (log10): {cfg['name']}",
-        methods=strategies,
-        cbar_label="log10(1 + total non-egg)",
-        tick_labels=frame_indices,
-        vmin=0.0,
-        vmax=max_total,
-        cmap="magma",
+        dpi=70,
     )
 
     HTML_DIR.mkdir(parents=True, exist_ok=True)
@@ -500,9 +500,7 @@ def main() -> int:
     )
     html.write_text(
         _html(
-            carrier_frames,
-            wt_frames,
-            total_frames,
+            frames,
             frame_indices,
             timing,
             cfg,
@@ -514,8 +512,12 @@ def main() -> int:
         "config": cfg,
         "burn_in_seconds": burn_in_seconds,
         "timing": timing,
-        "final_carrier_mean": {
-            strategy: float(fields[strategy]["carrier"][-1].mean())
+        "final_d_freq_mean": {
+            strategy: float(fields[strategy]["d_freq"][-1].mean())
+            for strategy in strategies
+        },
+        "final_r2_freq_mean": {
+            strategy: float(fields[strategy]["r2_freq"][-1].mean())
             for strategy in strategies
         },
         "final_wt_mean": {

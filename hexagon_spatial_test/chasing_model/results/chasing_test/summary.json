@@ -26,24 +26,24 @@
     ],
     "drive_fitness": 0.95
   },
-  "burn_in_seconds": 0.21996757481247187,
+  "burn_in_seconds": 0.20639205072075129,
   "timing": {
     "python_based": {
-      "wall_seconds": 2.585974638350308,
-      "migration_seconds": 0.24775461852550507,
-      "transfer_in_seconds": 0.1399469031020999,
-      "compute_seconds": 0.06672884058207273,
-      "transfer_out_seconds": 0.041078874841332436,
-      "total_elapsed_seconds": 2.961023095063865,
+      "wall_seconds": 2.4399564443156123,
+      "migration_seconds": 0.22583177778869867,
+      "transfer_in_seconds": 0.12484936695545912,
+      "compute_seconds": 0.06409893091768026,
+      "transfer_out_seconds": 0.03688347991555929,
+      "total_elapsed_seconds": 2.9342312524095178,
       "ticks": 250
     },
     "rust_based": {
-      "wall_seconds": 2.2106777727603912,
-      "migration_seconds": 0.27368451096117496,
-      "transfer_in_seconds": 0.08609533682465553,
-      "compute_seconds": 0.07080936431884766,
-      "transfer_out_seconds": 0.11677980981767178,
-      "total_elapsed_seconds": 2.236222118139267,
+      "wall_seconds": 2.0468604741618037,
+      "migration_seconds": 0.250736141577363,
+      "transfer_in_seconds": 0.07575206831097603,
+      "compute_seconds": 0.06906284112483263,
+      "transfer_out_seconds": 0.10592123214155436,
+      "total_elapsed_seconds": 2.0732726911082864,
       "ticks": 250
     }
   },

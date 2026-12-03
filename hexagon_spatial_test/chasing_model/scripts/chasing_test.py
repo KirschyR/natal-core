@@ -42,7 +42,13 @@ Z = 6
 WT, WD, WR2, DD, DR2, R2R2 = range(Z)
 STERILE_FEMALE = (DD, DR2, R2R2)
 DRIVE_FITNESS = 0.95
-FITNESS = np.array([1.0, np.sqrt(DRIVE_FITNESS), 1.0, DRIVE_FITNESS, DRIVE_FITNESS, 1.0])
+
+
+def _fitness_vector(drive_fitness: float) -> np.ndarray:
+    """Return per-genotype fecundity: WT/R2 no cost, D-bearing cost."""
+    return np.array(
+        [1.0, np.sqrt(drive_fitness), 1.0, drive_fitness, drive_fitness, 1.0]
+    )
 
 
 def _load_tensor() -> np.ndarray:
@@ -105,13 +111,17 @@ def _release_wd(
 
 
 def _reproduction_suppression(
-    data: np.ndarray, tensor: np.ndarray, rng: np.random.Generator
+    data: np.ndarray,
+    tensor: np.ndarray,
+    rng: np.random.Generator,
+    drive_fitness: float,
 ) -> np.ndarray:
     """Reproduce with DD/D-R2/R2-R2 females sterile and drive fitness costs."""
+    fitness = _fitness_vector(drive_fitness)
     female_fec = np.ones(Z)
     female_fec[list(STERILE_FEMALE)] = 0.0
-    female_fec *= FITNESS
-    male_fec = FITNESS
+    female_fec *= fitness
+    male_fec = fitness
     female_w = data[:, 0, core.NEW_ADULT_AGE :].sum(axis=1) * female_fec[
         :, None, None
     ]
@@ -247,7 +257,9 @@ def _burn_in(
     density_ref = core.DENSITY_REF * cfg["scale"]
     start = time.perf_counter()
     for _ in range(cfg["burn_in"]):
-        newborns = _reproduction_suppression(data, tensor, rng)
+        newborns = _reproduction_suppression(
+            data, tensor, rng, cfg["drive_fitness"]
+        )
         core.event_r(data, newborns, rng)
         _event_s(data, density_ref, rng)
         core.event_a(data)
@@ -284,7 +296,9 @@ def _run_backend(
     transfer_out_seconds = 0.0
     loop_start = time.perf_counter()
     for tick in range(1, cfg["ticks"] + 1):
-        newborns = _reproduction_suppression(data, tensor, rng)
+        newborns = _reproduction_suppression(
+            data, tensor, rng, cfg["drive_fitness"]
+        )
         core.event_r(data, newborns, rng)
         _event_s(data, density_ref, rng)
         core.event_a(data)
@@ -355,7 +369,8 @@ in/compute/out 为 H2D/计算/D2H；总实际耗时包含 migrator 创建与 war
 <p>配置：{cfg['arena']}×{cfg['arena']}，k{cfg['kernel_size']}/avd={cfg['avd']:g}，
 rate={cfg['rate']:g}，scale={cfg['scale']:g}，burn-in={cfg['burn_in']} ticks，
 释放后 {cfg['ticks']} ticks，R=1，3 等位基因（WT/Drive/R2），
-释放量={cfg['release_fraction']:.2%}（平衡非卵总量，中心半径 {cfg['release_radius']:g}）。
+释放量={cfg['release_fraction']:.2%}（平衡非卵总量，中心半径 {cfg['release_radius']:g}），
+drive fitness={cfg['drive_fitness']:g}。
 每行：D 频率、R2 频率、WT 个体数 log10、总非卵数 log10；列为两个后端。</p>
 <div id="bar"><button id="play">播放</button>
 <input id="slider" type="range" min="0" max="{len(frames) - 1}" value="0">
@@ -391,6 +406,7 @@ def main() -> int:
     parser.add_argument("--ticks", type=int, default=250)
     parser.add_argument("--release-radius", type=float, default=3.0)
     parser.add_argument("--release-fraction", type=float, default=0.01)
+    parser.add_argument("--drive-fitness", type=float, default=DRIVE_FITNESS)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--frame-stride", type=int, default=1)
     parser.add_argument("--strategies", default="python_based,rust_based")
@@ -412,7 +428,7 @@ def main() -> int:
         "frame_stride": max(1, args.frame_stride),
         "strategies": list(strategies),
         "genotypes": ["WW", "WD", "W/R2", "DD", "D/R2", "R2/R2"],
-        "drive_fitness": DRIVE_FITNESS,
+        "drive_fitness": args.drive_fitness,
     }
     rows = cols = cfg["arena"]
     kernel = reference.hex_gaussian(cfg["kernel_size"], cfg["avd"])

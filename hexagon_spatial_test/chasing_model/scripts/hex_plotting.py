@@ -130,12 +130,15 @@ def render_metric_grid_frames(
     xmin, xmax, ymin, ymax = bounds
     frames: list[str] = []
     for index, tick in enumerate(labels):
+        nrows = len(metric_order)
+        ncols = len(methods)
         fig, axes = plt.subplots(
-            len(metric_order),
-            len(methods),
-            figsize=(3.0 * len(methods), 2.8 * len(metric_order)),
+            nrows,
+            ncols + 1,
+            figsize=(3.0 * ncols + 0.35, 2.8 * nrows),
             dpi=dpi,
             squeeze=False,
+            gridspec_kw={"width_ratios": [1.0] * ncols + [0.06]},
         )
         for row, metric in enumerate(metric_order):
             vmin, vmax = ranges[metric]
@@ -161,14 +164,21 @@ def render_metric_grid_frames(
                     ax.set_title(method, fontsize=9)
                 if col == 0:
                     ax.set_ylabel(metric_labels[metric], fontsize=7)
-            fig.colorbar(
+            cax = axes[row, ncols]
+            cbar = fig.colorbar(
                 ScalarMappable(norm=Normalize(vmin, vmax), cmap=cmap),
-                ax=list(axes[row, :]),
-                fraction=0.03,
-                pad=0.02,
+                cax=cax,
             )
+            cbar.ax.tick_params(labelsize=6, length=2, pad=1)
         fig.suptitle(f"{title}\ntick = {tick}", fontsize=9)
-        fig.tight_layout(rect=(0.0, 0.0, 1.0, 0.96))
+        fig.subplots_adjust(
+            left=0.16,
+            right=0.98,
+            top=0.93,
+            bottom=0.02,
+            wspace=0.05,
+            hspace=0.12,
+        )
         buf = io.BytesIO()
         save_kwargs = {"pil_kwargs": {"quality": quality}} if image_format == "jpeg" else {}
         fig.savefig(buf, format=image_format, bbox_inches="tight", **save_kwargs)

@@ -21,6 +21,7 @@
 |---|---|
 | 遗传模型 | **homing drive 抑制型**：`WW / WD / DD`；DD 雌性不育，WD 雌雄可育；无功能性抗性；具体驱动参数待通知 |
 | 随机性 | **先做连续采样**：沿用现有 Beta/Gamma/Poisson/多项连续采样；暂不切换到离散/个体随机 |
+| 生活史 | **保持 natal 的 1 tick R-S-A**；不引入 generation mode，不改 tick 语义 |
 | S1 场地 | **61×61** |
 | 核 | **`kernel_size=11 / avd=1.5`**（大核） |
 | 迁移后端 | **`python_based` + `rust_based`**：分别对应 CuPy `gpu_stencil` 与 Rust `rust_stencil` |
@@ -41,11 +42,11 @@
 | 雄性生育力 | 全部为 1 | DD 雄正常可育 |
 | 生存/老化 | 沿用现有 2 幼 + 5 雄 + 8 雌 | R-S-A 顺序与现有 demo 一致 |
 | 初始态 | 纯 WT 平衡年龄结构 | 年龄 0 初始为 0，靠 burn-in 建立平衡 |
-| burn-in | 50 ticks 纯 WT | 到平衡后再释放；S2 可扫 20/50/100 |
+| burn-in | **20 ticks 纯 WT** | 到平衡后再释放；S2 可扫 10/20/50 |
 | 释放 | 中心圆释放 **双性 WD** | 首轮半径 3、倍数 0.5；释放到 `NEW_ADULT_AGE` |
 | scale | 先 10 | 扫 1/10/100；`scale=100` 相对噪声小，chasing 可能弱 |
-| 时长 | 200 ticks | 扫 100/300 |
-| 重复 | R=100（先 R=20 pilot） | 热图展示；后续统计需要 R≥100 |
+| 时长 | **释放后 500 ticks** | 单次运行；S2 可扫 200/500/1000 |
+| 重复 | **R=1（单次）** | 只出热图，不做统计；不进行大规模重复 |
 
 ### 1.1 抑制驱动的生命史
 
@@ -66,6 +67,18 @@
 
 若 S1/S2 在连续采样下观察不到 chasing，应如实报负，并另行讨论是否切换到离散/个体随机（高风险，
 需用户批准），不得静默改变模型语义。
+
+### 1.3 参考脚本启示（`references/spatial_hex.py`、`spatial_hex_ui.py`）
+
+- 两个脚本是 natal 原生 API 示例，不是 chasing 结果。
+- `spatial_hex.py`：展示 native `age_structured` + hex + 生存/交配/迁移；当前仍复用本项目的
+  NumPy R-S-A，不切换到 natal 产品路径。
+- `spatial_hex_ui.py`：展示 native `discrete_generation` + `HomingDrive`（WT/Dr/R2/R1）+
+  `R2|R2` 雌性不育 + 中心释放；可作为**未来**严格对齐非重叠世代/抗性分支的参考，但不用于当前
+  age_structured tick。
+- 迁移语义差异：该脚本用 `kernel_include_center=True` + `migration_rate=1.0`；当前 stencil
+  去中心，`rate=1` 表示全部出境。两者不同，S1 前需明确是否保留中心权重。
+- 当前最小模型仍按用户口径：**不引入 generation mode、不需要 r2、评分暂缓**。
 
 ## 2. 文件规划
 
@@ -155,14 +168,14 @@ HTML 输出：`results/html/chasing_<name>.html`，由 `chasing_html.py` 独立�
 ### Phase 2 — Runner 与 S1 pilot
 
 - 新增 `run_chasing.py` 和独立的 `chasing_html.py`。
-- 61×61、`k11/avd1.5`、R=20、200 ticks、scale=10、burn-in=50、release r=3/m=0.5。
+- 61×61、`k11/avd1.5`、burn-in=20 ticks、释放后 500 ticks、R=1、scale=10、release r=3/m=0.5。
 - `python_based` 与 `rust_based` 各跑一遍；只生成时间滑块热图，不做一致性检验。
 - 观察边界效应、总种群稳定性与热图形态。
 
 ### Phase 3 — 正式 S1
 
-- 根据 pilot 调整 release/burn-in/scale。
-- R=100 生成正式热图 HTML；可选保存 `series.npz`。
+- 单次运行生成正式热图 HTML；可选保存 `series.npz`。
+- 不做 R=100 重复/统计；如需统计留到后续阶段。
 - 结论写入 `EVALUATE.md` §50（追加，不改旧内容）。
 
 ### Phase 4 — S2 参数扫描
@@ -212,13 +225,14 @@ HTML 输出：`results/html/chasing_<name>.html`，由 `chasing_html.py` 独立�
 3. **边界效应**：61×61 非周期边界可能成为 WT 残余区；需观察边界与中心区域差异。
 4. **scale 与噪声**：scale 太小会大量落入确定性分支；scale 太大则相对噪声小。需在 S2 扫描。
 5. **参数任意性**：release/burn-in/dc/fitness 首轮默认是探索性，不是论文唯一值。
-6. **性能**：61×61、200 ticks、R=100 在 Rust stencil 下预计可接受；仍需实测 H2D/compute/D2H。
-7. **统计**：本轮只展示热图，不做统计判据；后续需要时再启用 R≥100 的共存/前沿统计。
+6. **性能**：61×61、500 ticks、R=1 在 Rust stencil 下预计可接受；仍需实测 H2D/compute/D2H。
+7. **统计**：本轮只展示热图，不做统计判据；后续需要时再启用重复与共存/前沿统计。
 8. **后端差异**：两个 GPU 后端本轮不做一致性检验，热图差异不作等价性结论。
 
 ## 7. 待确认
 
 1. homing drive 抑制型的 `dc`、适合度代价、释放量/释放时程等具体参数待用户通知。
-2. S1 的 `scale=10`、`burn-in=50`、`release radius=3 / multiple=0.5`、`200 ticks / R=100（pilot R=20）`是否按默认执行；如需调整请一并告知。
+2. S1 的 `scale=10`、`release radius=3 / multiple=0.5` 是否按默认执行；`burn-in=20`、释放后 `500 ticks`、`R=1` 已确认。
+3. 迁移是否保留中心权重：参考脚本用 `kernel_include_center=True`，当前 stencil 去中心；`rate=1` 时两者语义不同。
 
 > 以上确认后再进入实现；当前只创建本计划文件，不改其他文件。

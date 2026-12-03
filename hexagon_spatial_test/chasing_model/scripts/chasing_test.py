@@ -408,11 +408,21 @@ def main() -> int:
     parser.add_argument("--release-fraction", type=float, default=0.01)
     parser.add_argument("--drive-fitness", type=float, default=DRIVE_FITNESS)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--frame-stride", type=int, default=1)
+    parser.add_argument(
+        "--frame-stride",
+        type=int,
+        default=None,
+        help="frame sampling interval; default 10 for >=1000 ticks, else 1",
+    )
     parser.add_argument("--strategies", default="python_based,rust_based")
     args = parser.parse_args()
 
     strategies = _parse_strategies(args.strategies)
+    frame_stride = (
+        args.frame_stride
+        if args.frame_stride is not None
+        else (10 if args.ticks >= 1000 else 1)
+    )
     cfg = {
         "name": args.name,
         "arena": args.arena,
@@ -425,7 +435,7 @@ def main() -> int:
         "release_radius": args.release_radius,
         "release_fraction": args.release_fraction,
         "seed": args.seed,
-        "frame_stride": max(1, args.frame_stride),
+        "frame_stride": max(1, frame_stride),
         "strategies": list(strategies),
         "genotypes": ["WW", "WD", "W/R2", "DD", "D/R2", "R2/R2"],
         "drive_fitness": args.drive_fitness,

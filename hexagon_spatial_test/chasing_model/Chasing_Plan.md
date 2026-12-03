@@ -123,7 +123,7 @@ HTML 输出：`results/html/chasing_test.html`（或 `chasing_test_<name>.html`�
 - 两个后端各自产生轨迹/热图；**不做两者之间的一致性检验**。
 - GPU 策略顺序执行，不做多 worker CUDA。
 - 每个后端记录 wall/migration、H2D/compute/D2H，并在 HTML 中汇总。
-- 单次运行；默认 `--frame-stride 1`，时间轴按 1 tick 步进。
+- 单次运行；时间轴步进：`ticks < 1000` 默认 1 tick/帧，`ticks >= 1000` 默认 10 tick/帧（`--frame-stride` 可覆盖）。
 
 ### 2.4 复用、不改动
 
@@ -230,15 +230,18 @@ HTML 输出：`results/html/chasing_test.html`（或 `chasing_test_<name>.html`�
 6. **性能**：61×61、250 ticks、R=1 在 Rust stencil 下预计可接受；仍需实测 H2D/compute/D2H。
 7. **统计**：本轮只展示热图，不做统计判据；后续需要时再启用重复与共存/前沿统计。
 8. **后端差异**：两个 GPU 后端本轮不做一致性检验，热图差异不作等价性结论。
-9. **当前试跑结果**：默认 `avd=3/rate=1/fitness=0.95` 时 D 先升到近固定，随后灭绝。降低扩散并提高 fitness cost 可显著延长共存：
-   - `avd=0.2, rate=0.2, fitness=0.5`：250 ticks 时 D≈0.36、WT≈3.5万、总量≈5.0万；500 ticks 时 D≈0.59、WT≈3.8千、总量≈2.8万。
-   - `avd=0.2, rate=0.1, fitness=0.5`：250 ticks 时 D≈0.15、WT≈5.9万；500 ticks 时 D≈0.48、WT≈1.8万。
-   - 热图显示为向外推进的抑制环/波前，WT 仍在驱动区外；尚未确认稳定 chasing。
+9. **1000-tick 参数探索（step=10）**：扫了 `avd=0.1–1.0`、`rate=0.02–0.2`、`fitness=0.4–0.8`。
+   - 默认 `avd=3/rate=1/fitness=0.95` 仍快速灭绝。
+   - `avd=0.2/rate=0.2/fitness=0.5`（`chase_low`）：1000 ticks D≈0.61、WT≈2.4千、总量≈2.4万。
+   - `avd=0.2/rate=0.05/fitness=0.4`（`chase_best`）：1000 ticks D≈0.31、WT≈3.0万、总量≈5.7万。
+   - `avd=0.5/rate=0.02/fitness=0.5`：1000 ticks D≈0.26、WT≈4.6万、总量≈5.6万。
+   - `avd=0.2/rate=0.05/fitness=0.5`：1000 ticks D≈0.54、WT≈9.9千、总量≈3.3万。
+   - 热图在 1000 ticks 呈斑块状 D/R2 + WT 残余；比早期抑制环更接近持续空间共存，但尚未做严格 chasing 判据。
 
 ## 7. 待确认
 
 1. homing drive 抑制型的 `dc`、适合度代价、释放时程等具体参数待用户通知；当前张量用 `drive_conversion=0.95`、germline/embryo resistance `0.05`、D 适合度 `0.95`。
-2. S1 的 `scale=10`、`release radius=3 / fraction=0.01` 是否按当前默认执行；`burn-in=20`、释放后 `250 ticks`、`R=1`、1 tick/帧已确认。
+2. S1 的 `scale=10`、`release radius=3 / fraction=0.01` 是否按当前默认执行；`burn-in=20`、释放后 `250 ticks`、`R=1`、1 tick/帧已确认；1000 tick 探索默认 10 tick/帧。
 3. 迁移是否保留中心权重：参考脚本用 `kernel_include_center=True`，当前 stencil 去中心；`rate=1` 时两者语义不同。
 
 > 当前已创建 `chasing_test.py`；上述参数确认后再定稿。
